@@ -57,6 +57,19 @@ impl Render for PinDrag {
     }
 }
 
+/// Payload while the status bar's size slider is dragged (nothing to carry: the pointer's x is all it needs).
+#[derive(Clone)]
+struct SizeDrag;
+
+/// What a drag of the size slider shows under the pointer: nothing, the slider follows it by itself.
+struct SizeDragGhost;
+
+impl Render for SizeDragGhost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size(px(0.))
+    }
+}
+
 /// Payload while a tab is dragged (reordering).
 #[derive(Clone)]
 struct TabDrag {
@@ -6320,6 +6333,146 @@ impl Workspace {
             .into_any_element()
     }
 
+    /// The status bar's size slider, as Explorer keeps its own at the bottom: the small icon, the track
+    /// and the big one. It is continuous (Columns zooms with it too); greyed out where a layout has no scale (Cards, List).
+    fn render_size_slider(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (zoom, details) = {
+            let tab = self.active_tab().read(cx);
+            (tab.layout_zoom(), tab.view_mode == ViewMode::Details)
+        };
+        let enabled = zoom.is_some();
+        let (lo, hi) = FolderView::zoom_range();
+        let step = FolderView::zoom_step();
+        let cur = zoom.unwrap_or(1.).clamp(lo, hi);
+        let frac = ((cur - lo) / (hi - lo)).clamp(0., 1.);
+        let view = self.active_tab().downgrade();
+        // (mouse events carry no element box: the canvas inside the track records it)
+        let track_bounds = std::rc::Rc::new(std::cell::Cell::new(Bounds::new(point(px(0.), px(0.)), gpui_kit::size(px(0.), px(0.)))));
+        let bounds = track_bounds.clone();
+        let at = move |x: Pixels| -> f32 {
+            let b = bounds.get();
+            let w = f32::from(b.size.width) - 12.;
+            if w <= 0. {
+                return cur;
+            }
+            let f = ((f32::from(x) - f32::from(b.left()) - 6.) / w).clamp(0., 1.);
+            lo + f * (hi - lo)
+        };
+        let jump = {
+            let view = view.clone();
+            let at = at.clone();
+            move |x: Pixels, window: &mut Window, cx: &mut App| {
+                if !enabled {
+                    return;
+                }
+                let z = at(x);
+                let _ = view.update(cx, |v, cx| v.set_zoom(z, cx));
+                window.refresh();
+            }
+        };
+        let smaller = {
+            let view = view.clone();
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |v, cx| {
+                    if let Some(z) = v.layout_zoom() {
+                        v.set_zoom(z - step, cx);
+                    }
+                });
+                window.refresh();
+            }
+        };
+        let bigger = {
+            let view = view.clone();
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                let _ = view.update(cx, |v, cx| {
+                    if let Some(z) = v.layout_zoom() {
+                        v.set_zoom(z + step, cx);
+                    }
+                });
+                window.refresh();
+            }
+        };
+        let canvas_bounds = track_bounds.clone();
+        let icon = if details { L::Rows3 } else { L::Image };
+        let ink = if enabled { p.accent } else { p.text_tertiary };
+        Some(
+            h_flex()
+                .id("status-size")
+                .h(px(22.))
+                .gap_1p5()
+                .items_center()
+                .child(
+                    div()
+                        .id("status-size-smaller")
+                        .p_0p5()
+                        .rounded(theme::RADIUS_SM)
+                        .when(enabled, |d| d.cursor_pointer())
+                        .text_color(if enabled { p.text_secondary } else { p.text_tertiary })
+                        .hover(|s| s.bg(p.hover).text_color(p.text))
+                        .child(Icon::new(icon).size(px(11.)))
+                        .on_click(smaller),
+                )
+                .child(
+                    div()
+                        .id("status-size-track")
+                        .relative()
+                        .w(px(112.))
+                        .h(px(22.))
+                        .when(enabled, |d| d.cursor_pointer())
+                        .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Boyut")).build(w, cx))
+                        .child(canvas(move |b, _, _| canvas_bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(6.))
+                                .right(px(6.))
+                                .top(px(9.))
+                                .h(px(4.))
+                                .rounded_full()
+                                .bg(p.pressed)
+                                .child(div().h_full().rounded_full().bg(ink).w(relative(frac))),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(4.))
+                                .left(px(6. + frac * 100.))
+                                .size(px(14.))
+                                .rounded_full()
+                                .bg(p.card_bg)
+                                .border_1()
+                                .border_color(p.border)
+                                .shadow_sm()
+                                .child(div().m(px(4.)).size(px(6.)).rounded_full().bg(ink)),
+                        )
+                        .on_mouse_down(MouseButton::Left, {
+                            let jump = jump.clone();
+                            move |e: &MouseDownEvent, window, cx| {
+                                jump(e.position.x, window, cx);
+                                cx.stop_propagation();
+                            }
+                        })
+                        .on_drag(SizeDrag, |_, _, _, cx| cx.new(|_| SizeDragGhost))
+                        .on_drag_move({
+                            let jump = jump.clone();
+                            move |e: &DragMoveEvent<SizeDrag>, window, cx| jump(e.event.position.x, window, cx)
+                        }),
+                )
+                .child(
+                    div()
+                        .id("status-size-bigger")
+                        .p_0p5()
+                        .rounded(theme::RADIUS_SM)
+                        .cursor_pointer()
+                        .text_color(p.text_secondary)
+                        .hover(|s| s.bg(p.hover).text_color(p.text))
+                        .child(Icon::new(icon).size(px(17.)))
+                        .on_click(bigger),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_statusbar(&mut self, p: &Palette, strip_bar_w: Option<f32>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let in_folder = {
             let loc = self.active_tab().read(cx).location();
@@ -6491,7 +6644,9 @@ impl Workspace {
                             .on_click(|_, _, cx| crate::addons_page::update_waiting_now(cx))
                     }))
                     .children(ms.filter(|_| in_folder && perf).map(|ms| format!("{ms} ms")))
-                    .children(perf.then(|| render_backend_badge(p))),
+                    .children(perf.then(|| render_backend_badge(p)))
+                    // Explorer's size slider, at the bottom where it is looked for
+                    .children(in_folder.then(|| self.render_size_slider(p, cx)).flatten()),
             )
     }
 }

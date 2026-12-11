@@ -29,6 +29,10 @@ pub struct FolderLayout {
     pub grid_size: u8,
     /// 0 none, 1 name, 2 type, 3 modified, 4 size
     pub group: u8,
+    /// The size slider's continuous scale (1000 = the size above): 750…1750, so a drag or Ctrl+wheel
+    /// can land between the old steps (issue: smooth zoom).
+    #[serde(default = "default_zoom")]
+    pub zoom: u16,
     /// The keys after `sort` when the list is sorted by several columns (Shift+click on headers).
     pub then: rf_core::SortThen,
 }
@@ -49,6 +53,8 @@ struct FolderLayoutFile {
     #[serde(default = "default_grid")]
     grid_size: u8,
     group: u8,
+    #[serde(default = "default_zoom")]
+    zoom: u16,
     /// The keys after `sort` (Details sorted by several columns). An older build does not know
     /// the field and sorts by the first key alone; a file without it reads as no further keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -68,6 +74,7 @@ impl From<FolderLayout> for FolderLayoutFile {
             row_size: l.row_size,
             grid_size: l.grid_size,
             group: l.group,
+            zoom: l.zoom,
             then: l.then.to_list(),
         }
     }
@@ -86,6 +93,7 @@ impl From<FolderLayoutFile> for FolderLayout {
             row_size: f.row_size,
             grid_size: f.grid_size,
             group: f.group,
+            zoom: f.zoom,
         }
     }
 }
@@ -95,6 +103,9 @@ fn default_row() -> u8 {
 }
 fn default_grid() -> u8 {
     2
+}
+fn default_zoom() -> u16 {
+    1000
 }
 
 #[derive(Default)]
@@ -260,7 +271,7 @@ mod tests {
     use super::{FolderLayout, default_grid, default_row};
 
     fn layout(sort: SortKey) -> FolderLayout {
-        FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, then: rf_core::SortThen::NONE }
+        FolderLayout { view: 0, sort, desc: true, dirs_first: true, files_first: false, row_size: 1, grid_size: 2, group: 0, zoom: 1000, then: rf_core::SortThen::NONE }
     }
 
     /// What an older build's layout looked like: five sort keys, no `sort_x`, unknown fields ignored.

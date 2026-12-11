@@ -881,6 +881,10 @@ pub struct FolderView {
     pub(crate) images: Entity<ImageCache>,
     pub view_mode: ViewMode,
     grid_cols: usize,
+    /// The gap between the Grid's columns now (elastic: see `grid_metrics`) and the strip left over on each side when even
+    /// the widest gap cannot use the pane's width.
+    grid_gap: Pixels,
+    grid_side: Pixels,
     /// Rows per column of the List filled column by column (issue 170), as drawn last; 0 when the folder is not shown so.
     list_rows: usize,
     /// The last frame showed an unfinished download's file (`.hdpart`) with its progress: the next one is drawn soon after.
@@ -899,6 +903,9 @@ pub struct FolderView {
     grid_size: u8,
     /// Index into ROW_SIZES (Details row height), the "Size" slider in Details.
     row_size: u8,
+    /// The Size slider's continuous part, multiplying the size above (1.0 = that size): dragging the status bar's
+    /// slider or Ctrl+wheel moves it smoothly instead of jumping between the old steps, and Columns scales with it too.
+    size_zoom: f32,
     /// Column resize in progress: (column, mouse x at start, width at start), live widths.
     col_drag: Option<(usize, f32, f32)>,
     col_live: Option<[f32; 11]>,
@@ -915,6 +922,9 @@ pub struct FolderView {
     /// how many changed since the layout was made. A picture not seen yet is laid out as a square.
     photo_aspects: HashMap<Arc<str>, f32>,
     photo_aspect_gen: u32,
+    /// The picture each file last showed, by name and modified time: while the continuous zoom asks Windows for another
+    /// size, the tile keeps drawing the picture it had instead of falling back to its type's icon at every step of the drag.
+    kept_thumbs: HashMap<(Arc<str>, i64), Arc<RenderImage>>,
     /// The Month grouping was put on by the Photos layout (so leaving it takes it off again; one the user chose stays).
     photo_group: bool,
     /// The Name column's width while a divider is dragged (`NAME_COL`), before it is saved.
@@ -1257,6 +1267,8 @@ impl FolderView {
                 crate::settings::DefaultView::Columns => ViewMode::Columns,
             },
             grid_cols: 1,
+            grid_gap: GRID_GAP,
+            grid_side: px(0.),
             list_rows: 0,
             parts_shown: std::cell::Cell::new(false),
             part_tick: false,
@@ -1274,6 +1286,7 @@ impl FolderView {
             view_gen: 0,
             photo_aspects: HashMap::new(),
             photo_aspect_gen: 0,
+            kept_thumbs: HashMap::new(),
             photo_group: false,
             name_live: None,
             h_off: 0.,
@@ -1353,6 +1366,7 @@ impl FolderView {
             right_press: None,
             home_selected: None,
             zoom_acc: 0.0,
+            size_zoom: 1.0,
             name_hit: false,
             icon_hit: false,
             text_hit: false,
@@ -1691,6 +1705,12 @@ impl FolderView {
 
     fn render_col_rows(&mut self, range: std::ops::Range<usize>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let list_text = crate::settings::list_text_px(window);
+        // the Columns zoom: rows, icons and names grow together (the status bar's slider)
+        let zoom = self.size_zoom;
+        let icon_px = px(16. * zoom);
+        let chev_px = px(12. * zoom);
+        let text_px = px(f32::from(list_text) * zoom);
+        let col_row_h = self.col_row_h();
         let hover_select = cx.global::<crate::settings::Settings>().select_on_hover;
         let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
         let alternating = cx.global::<crate::settings::Settings>().alternating_rows;
@@ -1702,7 +1722,7 @@ impl FolderView {
             let selected = self.selected.contains(&ei);
             let cat = icons::category(e);
             let shell_icon = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| self.images.update(cx, |c, cx| c.icon(&d, e, cx)));
-            let overlay = self.overlay_of(ei, px(16.), cx);
+            let overlay = self.overlay_of(ei, icon_px, cx);
             let e = &self.entries[ei as usize];
             let is_dir = e.is_dir();
             let dim = e.is_hidden() || e.is_cloud_placeholder() || (crate::cut_marks::any() && self.path_of(ei).is_some_and(|p| crate::cut_marks::is_cut(&p)));
@@ -1765,12 +1785,12 @@ impl FolderView {
                     .aria_selected(selected)
                     .when(self.cursor == Some(vi), |d| d.aria_active_descendant())
                     .w_full()
-                    .h(px(28.))
+                    .h(col_row_h)
                     .px_2()
                     .gap_2()
                     .items_center()
                     .rounded(theme::RADIUS_SM)
-                    .text_size(list_text)
+                    .text_size(text_px)
                     .relative()
                     .when(selected, |d| d.bg(p.selection).child(theme::selection_pill(&p)))
                     // Settings → "Alternating row colors", as in Details
@@ -1778,15 +1798,15 @@ impl FolderView {
                     .when(!selected, |d| d.hover(|s| s.bg(if alternating { p.stripe_hover() } else { p.hover })))
                     .child(div().flex_shrink_0().on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, _| this.icon_hit = true)).child(download_marked(link_marked(
                         faded(match &shell_icon {
-                            Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
-                            None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, p.dark), is_dir),
-                        }, dim, px(16.)),
-                        px(16.),
+                            Some(im) => img(im.clone()).size(icon_px).flex_shrink_0().into_any_element(),
+                            None => crate::settings::loading_icon(icons::icon_for(cat), icon_px, theme::kind_color(cat, p.dark), is_dir),
+                        }, dim, icon_px),
+                        icon_px,
                         e.link,
                         overlay,
                     ), self.part_frac(ei))))
                     .child(name_el)
-                    .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(p.text_tertiary)))
+                    .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(chev_px).text_color(p.text_tertiary)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| this.on_row_mouse_down(vi, ev, window, cx)),
@@ -1848,11 +1868,13 @@ impl FolderView {
         }
         if std::mem::take(&mut self.col_reveal) {
             let n_cols = ancestors.len() + 1 + usize::from(next_dir.is_some());
-            let over = (COL_W * n_cols as f32 - self.content_width).max(px(0.));
+            let over = (self.col_w() * n_cols as f32 - self.content_width).max(px(0.));
             self.col_scroll.set_offset(point(-over, px(0.)));
         }
 
         let entity = cx.entity();
+        let col_w = self.col_w();
+        let col_row_h = self.col_row_h();
         let mut strip = h_flex().id("columns").size_full().overflow_x_scroll().track_scroll(&self.col_scroll);
         // The wheel scrolls the column under the pointer, not the strip sideways (issue 560: GPUI turns a vertical wheel into a sideways
         // scroll of a box that scrolls only sideways, and the column and the strip both moved). Sideways: Shift+wheel, a tilt wheel, a
@@ -1869,12 +1891,12 @@ impl FolderView {
                     }
                 }
             }
-            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), Some(handle), p, entity.clone()));
+            strip = strip.child(static_column(("col-anc", k).into(), dir, list, Some(on_path), Some(handle), p, entity.clone(), col_row_h, self.size_zoom));
         }
         let count = self.visible.len();
         strip = strip.child(
             div()
-                .w(COL_W)
+                .w(col_w)
                 .flex_shrink_0()
                 .h_full()
                 .border_r_1()
@@ -1893,7 +1915,7 @@ impl FolderView {
             let list = self.column_cache.get(&nd).cloned();
             // (its scroll position is kept too: a click in it makes it the list's column, which starts where it stood)
             let handle = self.col_scrolls.entry(nd.clone()).or_insert_with(UniformListScrollHandle::new).clone();
-            strip = strip.child(static_column("col-next".into(), nd, list, None, Some(handle), p, entity));
+            strip = strip.child(static_column("col-next".into(), nd, list, None, Some(handle), p, entity, col_row_h, self.size_zoom));
         }
         strip.into_any_element()
     }
@@ -2372,6 +2394,7 @@ impl FolderView {
             self.entries.clear();
             self.entries_gen += 1;
             self.photo_aspects.clear();
+            self.kept_thumbs.clear();
             self.parents.clear();
             self.shell_items.clear();
             self.shell_kept.clear();
@@ -3411,6 +3434,7 @@ impl FolderView {
             row_size: self.row_size,
             grid_size: self.grid_size,
             group: self.group.index(),
+            zoom: (self.size_zoom * 1000.).round() as u16,
             then: self.sort_then,
         }
     }
@@ -3508,6 +3532,7 @@ impl FolderView {
     /// adaptive choice once the listing is in). With "sync layout" on the tab keeps its own.
     fn apply_folder_layout(&mut self, cx: &mut Context<Self>) {
         let was_columns = self.view_mode == ViewMode::Columns;
+        let was_zoom = self.size_zoom;
         self.apply_folder_layout_inner(cx);
         // Columns is a way of walking the tree, not a look of one folder: it stays on from folder to folder (issue 51: going up to
         // a shallow folder switched back to the details layout, the folder's own remembered one, and the arrow keys stopped walking).
@@ -3522,6 +3547,11 @@ impl FolderView {
         self.layout_dir = here;
         if was_columns && walking {
             self.view_mode = ViewMode::Columns;
+            // the zoom the columns were at stays with them on the way into a folder that has no zoom of its own
+            self.size_zoom = was_zoom;
+            // the adaptive choice (a folder of pictures opens as a grid) must not take Columns away again once
+            // the listing is in: opening a folder in Columns stayed Columns before any other layout was tried.
+            self.adaptive_pending = false;
         }
     }
 
@@ -3595,6 +3625,7 @@ impl FolderView {
         self.sorted_cache = None;
         self.row_size = l.row_size.min(ROW_SIZES.len() as u8 - 1);
         self.grid_size = l.grid_size.min(GRID_SIZES.len() as u8 - 1);
+        self.size_zoom = (l.zoom as f32 / 1000.).clamp(ZOOM_MIN, ZOOM_MAX);
         self.group = GroupBy::from_index(l.group);
         self.photo_group = false;
         self.collapsed.clear();
@@ -3633,6 +3664,7 @@ fn folder_layout_for(p: &Path, s: &crate::settings::Settings, cx: &mut App) -> (
                         row_size: s.default_row_size.min(ROW_SIZES.len() as u8 - 1),
                         grid_size: s.default_grid_size.min(GRID_SIZES.len() as u8 - 1),
                         group: if grid { crate::settings_view::group_ix(&s.default_group) as u8 } else { 3 },
+                        zoom: 1000,
                         then: SortThen::NONE,
                     },
                     false,
@@ -3654,6 +3686,7 @@ fn folder_layout_for(p: &Path, s: &crate::settings::Settings, cx: &mut App) -> (
                     row_size: s.default_row_size.min(ROW_SIZES.len() as u8 - 1),
                     grid_size: s.default_grid_size.min(GRID_SIZES.len() as u8 - 1),
                     group: crate::settings_view::group_ix(&s.default_group) as u8,
+                    zoom: 1000,
                     then: SortThen::NONE,
                 },
                 s.default_view == crate::settings::DefaultView::Adaptive,
@@ -3722,7 +3755,7 @@ impl FolderView {
 
     /// The row height Photos aims for, from the Size slider: 1.4 times the Grid's tile width at that size (124 px tiles: 174 px rows).
     fn photo_target_h(&self) -> f32 {
-        (GRID_SIZES[self.grid_size as usize].0 * 1.4).round()
+        (GRID_SIZES[self.grid_size as usize].0 * 1.4 * self.size_zoom).round()
     }
 
     /// The Photos layout for the width the list has now, made again when what it comes from changed (the listing, the width, the size,
@@ -4088,19 +4121,19 @@ impl FolderView {
 
     fn grid_tile_w(&self) -> Pixels {
         match self.grid_style {
-            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].0),
+            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].0 * self.size_zoom),
             GridStyle::Cards => px(300.),
             GridStyle::List => px(self.list_tile_w),
             // (what is not a picture is drawn as the Grid's smallest tile)
-            GridStyle::Photos => px(photos::OTHER_W),
+            GridStyle::Photos => px(photos::OTHER_W * self.size_zoom),
         }
     }
     fn grid_row_h(&self) -> Pixels {
         match self.grid_style {
-            GridStyle::Photos => px(photos::OTHER_PITCH),
-            GridStyle::Tiles => px(GRID_SIZES[self.grid_size as usize].1 - if crate::settings::compact_items() { COMPACT_TILE_SAVE } else { 0. }
+            GridStyle::Photos => px(photos::OTHER_PITCH * self.size_zoom),
+            GridStyle::Tiles => px((GRID_SIZES[self.grid_size as usize].1 - if crate::settings::compact_items() { COMPACT_TILE_SAVE } else { 0. }
                 + extra_name_lines() as f32 * TILE_NAME_LINE
-                + if crate::settings::tile_size_line() { TILE_NAME_LINE } else { 0. }),
+                + if crate::settings::tile_size_line() { TILE_NAME_LINE } else { 0. }) * self.size_zoom),
             GridStyle::Cards => px(CARD_ROW_H),
             // (Settings › Compact spacing: lower lines, as Details' rows are; it did not touch the List, a Discord report)
             GridStyle::List => px(if crate::settings::compact_items() { LIST_ROW_COMPACT } else { LIST_ROW }),
@@ -4108,12 +4141,44 @@ impl FolderView {
     }
     fn grid_thumb_px(&self) -> u32 {
         match self.grid_style {
-            GridStyle::Tiles => GRID_SIZES[self.grid_size as usize].2,
+            GridStyle::Tiles => (GRID_SIZES[self.grid_size as usize].2 as f32 * self.size_zoom).round() as u32,
             GridStyle::Cards => 96,
             GridStyle::List => 32,
             // (a picture's own thumbnail is asked for at its row's size, `photo_cell`; this is for the tiles of the others)
-            GridStyle::Photos => GRID_SIZES[0].2,
+            GridStyle::Photos => (GRID_SIZES[0].2 as f32 * self.size_zoom).round() as u32,
         }
+    }
+
+    /// The Grid's columns and the gap that spreads them over `avail`: one more column is taken when the gap can give way to
+    /// [`MIN_GRID_GAP`] for it (the strip at the right that "almost" fits), and the room the last column leaves is shared
+    /// out as a wider gap, up to [`MAX_GRID_GAP`]. What is still left sits half on each side (`grid_side`), so a row of tiles
+    /// is never flush left with a hole at its right.
+    fn grid_metrics(&mut self, avail: Pixels) {
+        let tile = f32::from(self.grid_tile_w()).max(1.);
+        let avail = f32::from(avail).max(1.);
+        let nominal = f32::from(GRID_GAP);
+        // (the Photos layout places its own rows: its gap is the picture's, not the Grid's)
+        if self.grid_style == GridStyle::Photos {
+            self.grid_cols = ((avail / (tile + nominal)).floor() as usize).max(1);
+            self.grid_gap = GRID_GAP;
+            self.grid_side = px(0.);
+            return;
+        }
+        let mut cols = ((avail / (tile + nominal)).floor() as usize).max(1);
+        let more = cols + 1;
+        let gap = (avail - tile * more as f32) / (more - 1) as f32;
+        if gap >= f32::from(MIN_GRID_GAP) {
+            cols = more;
+        }
+        let gap = if cols > 1 {
+            ((avail - tile * cols as f32) / (cols - 1) as f32).clamp(f32::from(MIN_GRID_GAP), f32::from(MAX_GRID_GAP))
+        } else {
+            nominal
+        };
+        let used = tile * cols as f32 + gap * (cols.saturating_sub(1)) as f32;
+        self.grid_cols = cols;
+        self.grid_gap = px(gap);
+        self.grid_side = px(((avail - used) / 2.).max(0.));
     }
 
     /// The details list's empty strip on its right, for this list's width (see [`details_gutter`]).
@@ -4129,17 +4194,15 @@ impl FolderView {
         } else {
             &ROW_SIZES
         };
-        px(sizes[(self.row_size as usize).min(sizes.len() - 1)])
+        px(sizes[(self.row_size as usize).min(sizes.len() - 1)] * self.size_zoom)
     }
 
-    /// How many stops the layout panel's size slider shows for the layout on screen: one per size it has
-    /// (Details' row heights, the Tiles grid's steps). Layouts without sizes keep the slider's old five.
-    pub(crate) fn size_stops(mode: ViewMode, style: GridStyle) -> usize {
-        match (mode, style) {
-            (ViewMode::Details, _) => ROW_SIZES.len(),
-            (ViewMode::Grid, GridStyle::Tiles | GridStyle::Photos) => GRID_SIZES.len(),
-            _ => 5,
-        }
+    /// The status bar's slider: the range the continuous zoom spans and the step its end buttons take.
+    pub(crate) fn zoom_range() -> (f32, f32) {
+        (ZOOM_MIN, ZOOM_MAX)
+    }
+    pub(crate) fn zoom_step() -> f32 {
+        SIZE_ZOOM_STEP
     }
 
     /// The "Size" slider's position for the current layout (`None`: it has no sizes).
@@ -4151,6 +4214,45 @@ impl FolderView {
             (ViewMode::Grid, GridStyle::List) if self.list_rows == 0 => Some(self.list_size),
             _ => None,
         }
+    }
+
+    /// The continuous scale the current layout draws at: the status bar's slider, a drag of it or Ctrl+wheel on the
+    /// Columns (the other layouts keep their steps). `None` for the layouts whose sizes do not scale (Cards, List).
+    pub fn layout_zoom(&self) -> Option<f32> {
+        match (self.view_mode, self.grid_style) {
+            (ViewMode::Details, _) => Some(self.size_zoom),
+            (ViewMode::Grid, GridStyle::Tiles | GridStyle::Photos) => Some(self.size_zoom),
+            (ViewMode::Columns, _) => Some(self.size_zoom),
+            _ => None,
+        }
+    }
+
+    /// Sets the continuous scale (ZOOM_MIN…ZOOM_MAX), remembered with the folder's layout, and redraws.
+    pub fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        let zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+        if (zoom - self.size_zoom).abs() > 0.001 {
+            // (the file is written for whole percents during a drag: a task per pixel would be wasted)
+            let remember = (zoom * 100.).round() as i32 != (self.size_zoom * 100.).round() as i32;
+            self.size_zoom = zoom;
+            // (the Photos layout is made for a row height: it is made again at the new one; the columns strip is
+            // scrolled to its last column again, as its widths changed)
+            self.photo_layout = None;
+            self.col_reveal = true;
+            if remember {
+                self.remember_layout(cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// The Columns layout's column width at the current zoom.
+    fn col_w(&self) -> Pixels {
+        px(f32::from(COL_W) * self.size_zoom)
+    }
+
+    /// The Columns layout's row height at the current zoom.
+    fn col_row_h(&self) -> Pixels {
+        px(28. * self.size_zoom)
     }
 
     /// The layouts Ctrl+wheel steps through with Settings › "Ctrl+wheel changes the layout" (issue 333), in this order.
@@ -4212,6 +4314,11 @@ impl FolderView {
     /// size up, and back down the same way. (The List step was missing until 1.0.7: from the smallest grid it went straight to
     /// Details.)
     pub fn zoom(&mut self, delta: i32, cx: &mut Context<Self>) {
+        // Columns has no steps to land on: its zoom is continuous (column width, row height, icon and name together)
+        if self.view_mode == ViewMode::Columns {
+            self.set_zoom(self.size_zoom + delta as f32 * SIZE_ZOOM_STEP, cx);
+            return;
+        }
         let list = self.view_mode == ViewMode::Grid && self.grid_style == GridStyle::List;
         if self.photos() {
             // (Photos has the sizes of the Grid's tiles and stays Photos while they change)
@@ -4550,18 +4657,18 @@ impl FolderView {
         let p = Palette::for_window(window);
         let hover_select = cx.global::<crate::settings::Settings>().select_on_hover;
         let scale = window.scale_factor();
-        let step = GRID_SIZES[self.grid_size as usize].2;
+        let step = (GRID_SIZES[self.grid_size as usize].2 as f32 * self.size_zoom).round().max(16.) as u32;
         let unit = px(photos::UNIT);
         let mut out = Vec::with_capacity(range.len());
         let mut drawn = None;
         let mut g = GridCellCtx {
             hover_select,
             p,
-            tile_w: px(photos::OTHER_W),
-            row_h: px(photos::OTHER_PITCH),
-            thumb_px: GRID_SIZES[0].2,
+            tile_w: px(photos::OTHER_W * self.size_zoom),
+            row_h: px(photos::OTHER_PITCH * self.size_zoom),
+            thumb_px: (GRID_SIZES[0].2 as f32 * self.size_zoom).round() as u32,
             style: GridStyle::Photos,
-            visual_px: px(GRID_SIZES[0].2 as f32 * TILE_VISUAL),
+            visual_px: px(GRID_SIZES[0].2 as f32 * TILE_VISUAL * self.size_zoom),
             show_ext: cx.global::<crate::settings::Settings>().show_extensions,
             renamed: self.renamed.clone(),
             hover: p.hover,
@@ -4597,8 +4704,8 @@ impl FolderView {
                 photos::LineKind::Others { items } => {
                     let mut r = div().relative().w_full().h(unit * line.units as f32);
                     for &(vi, x) in items {
-                        (g.tile_w, g.row_h, g.style) = (px(photos::OTHER_W), px(photos::OTHER_PITCH), GridStyle::Tiles);
-                        (g.visual_px, g.thumb_px) = (px(GRID_SIZES[0].2 as f32 * TILE_VISUAL), GRID_SIZES[0].2);
+                        (g.tile_w, g.row_h, g.style) = (px(photos::OTHER_W * self.size_zoom), px(photos::OTHER_PITCH * self.size_zoom), GridStyle::Tiles);
+                        (g.visual_px, g.thumb_px) = (px(GRID_SIZES[0].2 as f32 * TILE_VISUAL * self.size_zoom), (GRID_SIZES[0].2 as f32 * self.size_zoom).round() as u32);
                         if let Some(cell) = self.grid_cell(vi, Some(0), &g, window, cx) {
                             r = r.child(div().absolute().left(px(x)).top_0().child(cell));
                         }
@@ -4625,7 +4732,7 @@ impl FolderView {
         };
         // the picture is asked for at the screen's pixels: at 150 % and more the tile shows more pixels than the size step's own,
         // and a folder (Windows' own picture of it) came out blurred (issue 253)
-        let thumb_px = picture_px(thumb_px, visual_px, window.scale_factor());
+        let thumb_px = stepped_thumb_px(picture_px(thumb_px, visual_px, window.scale_factor()));
         let show_ext = cx.global::<crate::settings::Settings>().show_extensions;
         let renamed = self.renamed.clone();
         let mut out = Vec::with_capacity(range.len());
@@ -4663,7 +4770,8 @@ impl FolderView {
                 .relative()
                 .w_full()
                 .h(self.grid_row_h())
-                .gap(GRID_GAP)
+                .gap(self.grid_gap)
+                .px(self.grid_side)
                 .items_start()
                 .when(striped, |d| d.child(list_stripe(&p, row_h).top_0().left_0().right_0()));
             for c in 0..len {
@@ -4708,8 +4816,9 @@ impl FolderView {
             let s = cx.global::<crate::settings::Settings>();
             s.show_thumbnails && (style != GridStyle::List || s.list_thumbnails)
         };
-        // the pixels the picture's box has on this screen: a picture that comes bigger is made to fit them (issue 253)
-        let box_px = (f32::from(visual_px) * window.scale_factor()).ceil() as u32;
+        // the pixels the picture's box has on this screen: a picture that comes bigger is made to fit them (issue 253);
+        // rounded up with the size it is asked at, so a continuous zoom does not make a new picture at every pixel
+        let box_px = stepped_thumb_px((f32::from(visual_px) * window.scale_factor()).ceil() as u32);
         let thumb = self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| {
             self.images.update(cx, |c, cx| {
                 if thumbs_on {
@@ -4737,6 +4846,21 @@ impl FolderView {
             self.parent_of(ei).map(|d| d.to_path_buf()).and_then(|d| self.images.update(cx, |c, cx| c.windows_icon(&d, e, thumb_px, cx)))
         } else {
             thumb
+        };
+        // The continuous zoom asks Windows for the picture again at every size it passes: until the new one comes the tile
+        // keeps the picture it showed at the size before, rather than dropping to its type's icon and back at each step.
+        let thumb = match thumb {
+            Some(im) => {
+                if thumbs_on && !placeholder {
+                    if self.kept_thumbs.len() >= 512 {
+                        self.kept_thumbs.clear();
+                    }
+                    self.kept_thumbs.insert((e.name.clone(), e.modified_ms), im.clone());
+                }
+                Some(im)
+            }
+            None if thumbs_on => self.kept_thumbs.get(&(e.name.clone(), e.modified_ms)).cloned(),
+            None => None,
         };
         let is_thumb = icons::has_thumbnail(e) && !placeholder;
         // The Photos layout draws a picture at its row's own size, not in a square box (`photo_cell`).
@@ -5783,8 +5907,8 @@ impl FolderView {
                 ViewMode::Columns => {
                     // the current column's rows (28 px under 4 px of padding), while the band touches that column (issue 263: it
                     // was drawn over the first column and selected nothing)
-                    let (pad, h) = (4.0, 28.0);
-                    if y1 >= pad && x1 >= 0.0 && x0 <= f32::from(COL_W) {
+                    let (pad, h) = (4.0, f32::from(self.col_row_h()));
+                    if y1 >= pad && x1 >= 0.0 && x0 <= f32::from(self.col_w()) {
                         let first = ((y0 - pad).max(0.0) / h) as usize;
                         let last = (((y1 - pad) / h) as usize).min(n - 1);
                         for vi in first..=last.max(first).min(n - 1) {
@@ -5793,8 +5917,8 @@ impl FolderView {
                     }
                 }
                 ViewMode::Grid => {
-                    let (pt, pl) = (8.0, 6.0);
-                    let cw = f32::from(self.grid_tile_w() + GRID_GAP);
+                    let (pt, pl) = (8.0, 6.0 + f32::from(self.grid_side));
+                    let cw = f32::from(self.grid_tile_w() + self.grid_gap);
                     let rh = f32::from(self.grid_row_h());
                     let cols = self.grid_cols.max(1);
                     if self.list_rows > 0 {
@@ -7856,8 +7980,8 @@ impl FolderView {
                 self.list_size = size;
                 self.list_tile_w = self.list_cell_width(f32::from(avail), show_ext, window);
             }
-            let cols = ((avail / (self.grid_tile_w() + GRID_GAP)).floor() as usize).max(1);
-            self.grid_cols = cols;
+            self.grid_metrics(avail);
+            let cols = self.grid_cols.max(1);
             list_body = true;
             if self.photos() {
                 let total = self.photo_layout_now().total;
@@ -8807,6 +8931,17 @@ mod tile_tests {
         assert_eq!(picture_px(32, px(20.), 1.75), 35, "the List layout");
     }
 
+    #[test]
+    fn a_zoom_drag_keeps_a_tiles_picture_at_one_size_until_the_next_step() {
+        use super::stepped_thumb_px;
+        assert_eq!(stepped_thumb_px(20), 20, "a List row's icon keeps its own size");
+        assert_eq!(stepped_thumb_px(64), 64);
+        assert_eq!(stepped_thumb_px(65), 128, "one pixel past the step asks for the next picture");
+        assert_eq!(stepped_thumb_px(120), 128, "a drag inside the step does not ask again");
+        assert_eq!(stepped_thumb_px(128), 128);
+        assert_eq!(stepped_thumb_px(129), 192);
+    }
+
     /// A card with all four lines (a file: name, type, size, date) keeps them inside itself, and two cards' texts stand further
     /// apart than two lines of one card: the eye has to see which lines belong together (issue 366).
     #[test]
@@ -9029,6 +9164,12 @@ fn marquee_scroll_speed(over: f32) -> f32 {
 }
 
 const COL_W: Pixels = px(250.);
+
+/// The continuous zoom range the status bar's size slider and Ctrl+wheel on the Columns can reach (1.0: the size in
+/// Settings). The steps the layouts always had stay as the base sizes; zoom scales them without jumping.
+const ZOOM_MIN: f32 = 0.6;
+const ZOOM_MAX: f32 = 1.8;
+const SIZE_ZOOM_STEP: f32 = 0.1;
 /// The most columns left of the list's own.
 const COL_ANCESTORS_MOST: usize = 6;
 
@@ -9058,9 +9199,14 @@ fn static_column(
     scroll: Option<UniformListScrollHandle>,
     p: &Palette,
     view: Entity<FolderView>,
+    row_h: Pixels,
+    zoom: f32,
 ) -> impl IntoElement {
     let empty_view = view.clone();
     let empty_dir = dir.clone();
+    let icon_px = px(16. * zoom);
+    let chev_px = px(12. * zoom);
+    let text_px = px(13. * zoom);
     let has_rows = list.as_ref().is_some_and(|l| !l.is_empty());
     // (a scrollbar's own id per column: the column's id carries a number or a name)
     let bar_key = {
@@ -9096,24 +9242,24 @@ fn static_column(
                         let row = h_flex()
                             .id(("scol", i))
                             .w_full()
-                            .h(px(28.))
+                            .h(row_h)
                             .px_2()
                             .gap_2()
                             .items_center()
                             .rounded(theme::RADIUS_SM)
                             // (with Explorer's measures the other columns write as the current one does: 12 px, the folder on the path not
                             // heavier)
-                            .map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12.)) } else { d.text_sm() })
+                            .map(|d| if crate::settings::explorer_metrics() { d.text_size(px(12. * zoom)) } else { d.text_size(text_px) })
                             .when(on, |d| d.bg(hover))
                             .when(on && !crate::settings::explorer_metrics(), |d| d.font_weight(FontWeight::MEDIUM))
                             .when(!on && alternating && i % 2 == 1, |d| d.bg(pal.stripe()))
                             .when(!on, |d| d.hover(|s| s.bg(hover)).text_color(pal.text_secondary))
                             .child(match &shell_icon {
-                                Some(im) => img(im.clone()).size(px(16.)).flex_shrink_0().into_any_element(),
-                                None => crate::settings::loading_icon(icons::icon_for(cat), px(16.), theme::kind_color(cat, pal.dark), is_dir),
+                                Some(im) => img(im.clone()).size(icon_px).flex_shrink_0().into_any_element(),
+                                None => crate::settings::loading_icon(icons::icon_for(cat), icon_px, theme::kind_color(cat, pal.dark), is_dir),
                             })
                             .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_text(&shown_name(e, show_ext))))
-                            .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(px(12.)).text_color(pal.text_tertiary)))
+                            .when(is_dir, |d| d.child(Icon::new(L::ChevronRight).size(chev_px).text_color(pal.text_tertiary)))
                             // the press is the row's: the list's background under the columns took it as a click on nothing and
                             // cleared the selection, which took this column away before the button came up, and the click was lost
                             // (issue 57: "If I click on one of the folders in the second column, it disappears")
@@ -9154,7 +9300,7 @@ fn static_column(
         }
     };
     div()
-        .w(COL_W)
+        .w(px(f32::from(COL_W) * zoom))
         .flex_shrink_0()
         .h_full()
         .border_r_1()
@@ -9173,6 +9319,10 @@ fn static_column(
 }
 
 const GRID_GAP: Pixels = px(4.);
+/// The Grid's columns keep at least this gap, and may take the room a last column would leave at the right: the gap gives
+/// way down to this when that fits one more column, and stretches up to [`MAX_GRID_GAP`] to fill the pane.
+const MIN_GRID_GAP: Pixels = px(2.);
+const MAX_GRID_GAP: Pixels = px(24.);
 /// The List filled column by column: room above its rows and left of its first column.
 const LIST_PAD_TOP: f32 = 8.;
 const LIST_PAD_LEFT: f32 = 6.;
@@ -9203,6 +9353,13 @@ fn extra_name_lines() -> usize {
 /// a valid issue in 1.0.0", which rounded up to 16).
 fn picture_px(step: u32, visual: Pixels, scale: f32) -> u32 {
     step.max((f32::from(visual) * scale).ceil() as u32)
+}
+
+/// A tile's picture size for the continuous zoom: the box's pixels rounded up to the next 64, so that dragging the Size
+/// slider asks Windows for a few pictures and not one at every pixel it passes (the tile keeps drawing the one it had
+/// until the next comes, `kept_thumbs`). Under 64 the box's own size is kept, as the lists' rows ask.
+fn stepped_thumb_px(px: u32) -> u32 {
+    if px <= 64 { px } else { px.div_ceil(64) * 64 }
 }
 
 /// A card's lines: its name and each line of facts under it (type, size, date), at Fluent's line heights for their text sizes

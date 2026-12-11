@@ -1,6 +1,7 @@
-//! The "Layout" flyout of the command bar, shaped like Files': five layout tiles, a size
-//! slider, and switches for hidden items, file extensions and adaptive layout (plus our dual
-//! pane and shelf). Everything applies to the current folder (remembered per folder).
+//! The "Layout" flyout of the command bar, shaped like Files': six layout tiles and switches for
+//! hidden items, file extensions and adaptive layout (plus our dual pane and shelf). Everything
+//! applies to the current folder (remembered per folder). The size slider lives in the status bar,
+//! as Explorer's does.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -38,9 +39,9 @@ fn divider(p: &Palette) -> Div {
 }
 
 fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, shelf: Rc<Cell<bool>>, p: &Palette, _window: &mut Window, cx: &mut App) -> AnyElement {
-    let (mode, style, size, hidden) = {
+    let (mode, style, hidden) = {
         let r = v.read(cx);
-        (r.view_mode, r.grid_style, r.layout_size(), r.filter.show_hidden)
+        (r.view_mode, r.grid_style, r.filter.show_hidden)
     };
     let s = cx.global::<crate::settings::Settings>().clone();
     let weak = v.downgrade();
@@ -78,62 +79,6 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .child(tile("lt-cols", L::Columns3, t!("Sütunlar"), ViewMode::Columns, GridStyle::Tiles))
         .child(tile("lt-photos", L::Images, t!("Fotoğraflar"), ViewMode::Grid, GridStyle::Photos));
 
-    // ---- size slider (Details row height / grid tile size)
-    let enabled = size.is_some();
-    let stops = FolderView::size_stops(mode, style) as f32;
-    let cur = size.unwrap_or(1) as usize;
-    let frac = cur as f32 / (stops - 1.) as f32;
-    let track_color = if enabled { p.accent } else { p.text_tertiary };
-    let mut stop_row = h_flex().absolute().inset_0();
-    for i in 0..stops as usize {
-        let w = weak.clone();
-        stop_row = stop_row.child(
-            div()
-                .id(("lt-stop", i))
-                .flex_1()
-                .h_full()
-                .when(enabled, |d| d.cursor_pointer())
-                .on_click(move |_, window, cx| {
-                    let _ = w.update(cx, |v, cx| v.set_layout_size(i as u8, cx));
-                    window.refresh();
-                }),
-        );
-    }
-    let slider = div()
-        .relative()
-        .mx_4()
-        .h(px(24.))
-        .child(
-            // track, filled up to the knob
-            div()
-                .absolute()
-                .left(px(9.))
-                .right(px(9.))
-                .top(px(10.))
-                .h(px(4.))
-                .rounded_full()
-                .bg(p.pressed)
-                .child(div().h_full().rounded_full().bg(track_color).w(relative(frac))),
-        )
-        .child(
-            div()
-                .absolute()
-                .top(px(3.))
-                .left(relative(frac * 0.94))
-                .size(px(18.))
-                .rounded_full()
-                .bg(p.card_bg)
-                .border_1()
-                .border_color(p.border)
-                .child(div().m(px(4.)).size(px(8.)).rounded_full().bg(track_color)),
-        )
-        .child(stop_row);
-    let size_icons = h_flex().mx_4().mt_1().justify_between().text_color(if enabled { p.text_secondary } else { p.text_tertiary }).children(
-        [12., 14., 16., 18., 20.]
-            .into_iter()
-            .map(|s| Icon::new(if mode == ViewMode::Details { L::Rows3 } else { L::Image }).size(px(s))),
-    );
-
     // ---- switches
     let row = |label: &str, control: AnyElement| {
         h_flex().px_4().h(px(44.)).items_center().child(div().flex_1().text_sm().child(label.to_string())).child(control)
@@ -154,10 +99,6 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .pb_2()
         .child(section(p, t!("Sayfa düzeni")))
         .child(tiles)
-        .child(divider(p))
-        .child(section(p, t!("Boyut")).when(!enabled, |d| d.text_color(p.text_tertiary)))
-        .child(slider)
-        .child(size_icons)
         .child(divider(p))
         .child(row(
             t!("Gizli öğeler"),
