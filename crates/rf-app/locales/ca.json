@@ -2914,5 +2914,9 @@
  "208ad619": "Obre una carpeta quan s’hi atura un arrossegament",
  "419b8a34": "Mantenir fitxers un moment sobre una carpeta (a la llista, a la barra lateral o a l’arbre) l’obre, de manera que es pugui deixar anar més endins",
  "61a57be9": "Surt amb Shift+F10, o amb «Sempre totes les ordres al menú contextual» activat (Shift+clic dret obre el menú clàssic de Windows)",
- "a9f9aa0e": "Una carpeta oberta a l’Explorador de fitxers s’obre a rustyfiles, sigui qui sigui qui l’hagi obert"
+ "a9f9aa0e": "Una carpeta oberta a l’Explorador de fitxers s’obre a rustyfiles, sigui qui sigui qui l’hagi obert",
+ "ba05f887": "Treu de la categoria",
+ "e6f381ba": "Nom visible",
+ "1699aa9a": "Nom visible…",
+ "0543932a": "El nom que es mostra a la barra lateral. Deixa'l buit per mostrar el nom propi de la carpeta; el nom propi de la carpeta no canvia."
 }

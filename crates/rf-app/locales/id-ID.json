@@ -2914,5 +2914,9 @@
  "208ad619": "Buka folder saat seretan berhenti di atasnya",
  "419b8a34": "Menahan file sejenak di atas folder (di daftar, bilah sisi, atau pohon) akan membukanya, sehingga file bisa dilepas lebih dalam",
  "61a57be9": "Muncul dengan Shift+F10, atau saat \"Selalu semua perintah di menu klik kanan\" aktif (Shift+klik kanan membuka menu klasik Windows)",
- "a9f9aa0e": "Folder yang dibuka di File Explorer terbuka di rustyfiles, siapa pun yang membukanya"
+ "a9f9aa0e": "Folder yang dibuka di File Explorer terbuka di rustyfiles, siapa pun yang membukanya",
+ "ba05f887": "Hapus dari kategori",
+ "e6f381ba": "Nama tampilan",
+ "1699aa9a": "Nama tampilan…",
+ "0543932a": "Nama yang ditampilkan di panel samping. Biarkan kosong untuk menampilkan nama folder sendiri; nama folder sendiri tidak berubah."
 }

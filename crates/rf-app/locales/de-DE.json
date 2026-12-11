@@ -2914,5 +2914,9 @@
  "208ad619": "Ordner öffnen, wenn ein Ziehen darüber verweilt",
  "419b8a34": "Hält man Dateien kurz über einen Ordner (in der Liste, der Seitenleiste oder der Baumansicht), öffnet er sich, sodass man tiefer ablegen kann",
  "61a57be9": "Erscheint mit Shift+F10 oder wenn „Immer alle Befehle im Kontextmenü“ aktiviert ist (Shift+Rechtsklick öffnet das klassische Windows-Menü)",
- "a9f9aa0e": "Ein im Datei-Explorer geöffneter Ordner öffnet sich in rustyfiles, egal wer ihn geöffnet hat"
+ "a9f9aa0e": "Ein im Datei-Explorer geöffneter Ordner öffnet sich in rustyfiles, egal wer ihn geöffnet hat",
+ "ba05f887": "Aus Kategorie entfernen",
+ "e6f381ba": "Anzeigename",
+ "1699aa9a": "Anzeigename…",
+ "0543932a": "Der in der Seitenleiste angezeigte Name. Leer lassen, um den eigenen Namen des Ordners anzuzeigen; der eigene Name des Ordners bleibt unverändert."
 }

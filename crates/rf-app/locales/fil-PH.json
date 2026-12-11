@@ -2914,5 +2914,9 @@
  "208ad619": "Magbukas ng folder kapag nakahinto rito ang drag",
  "419b8a34": "Kapag saglit na hinawakan ang mga file sa ibabaw ng folder (sa listahan, sidebar, o tree), bubukas ito para mas malalim ang mapaglalagyan ng drop",
  "61a57be9": "Kasama ng Shift+F10, o kapag naka-on ang \"Laging lahat ng command sa right-click menu\" (binubuksan ng Shift+right-click ang klasikong menu ng Windows)",
- "a9f9aa0e": "Ang folder na binuksan sa File Explorer ay bubukas sa rustyfiles, sinuman ang nagbukas nito"
+ "a9f9aa0e": "Ang folder na binuksan sa File Explorer ay bubukas sa rustyfiles, sinuman ang nagbukas nito",
+ "ba05f887": "Alisin sa kategorya",
+ "e6f381ba": "Pangalang ipapakita",
+ "1699aa9a": "Pangalang ipapakita…",
+ "0543932a": "Ang pangalang ipinapakita sa sidebar. Iwanan itong blangko para ipakita ang sariling pangalan ng folder; hindi nagbabago ang sariling pangalan ng folder."
 }

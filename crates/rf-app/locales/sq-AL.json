@@ -2914,5 +2914,9 @@
  "208ad619": "Hap një dosje kur zvarritja ndalet mbi të",
  "419b8a34": "Mbajtja e skedarëve për një çast mbi një dosje (në listë, shiritin anësor ose pemë) e hap atë, që lëshimi të shkojë më thellë",
  "61a57be9": "Vjen me Shift+F10, ose kur është aktive \"Shfaq gjithmonë të gjitha komandat në menynë e klikimit të djathtë\" (Shift+klikimi i djathtë hap menynë klasike të Windows)",
- "a9f9aa0e": "Një dosje e hapur në File Explorer hapet në rustyfiles, kushdo që e ka hapur"
+ "a9f9aa0e": "Një dosje e hapur në File Explorer hapet në rustyfiles, kushdo që e ka hapur",
+ "ba05f887": "Hiq nga kategoria",
+ "e6f381ba": "Emri i shfaqur",
+ "1699aa9a": "Emri i shfaqur…",
+ "0543932a": "Emri që shfaqet në shiritin anësor. Lëreni bosh për të shfaqur emrin e vetë dosjes; emri i vetë dosjes nuk ndryshon."
 }

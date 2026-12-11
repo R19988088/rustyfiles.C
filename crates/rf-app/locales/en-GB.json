@@ -2914,5 +2914,9 @@
  "208ad619": "Open a folder when a drag rests on it",
  "419b8a34": "Holding files over a folder (in the list, the sidebar or the tree) for a moment opens it, so the drop can go deeper",
  "61a57be9": "Comes with Shift+F10, or with \"Always every command in the right-click menu\" on (Shift+right-click opens Windows' classic menu)",
- "a9f9aa0e": "A folder opened in File Explorer opens in rustyfiles, whoever opened it"
+ "a9f9aa0e": "A folder opened in File Explorer opens in rustyfiles, whoever opened it",
+ "ba05f887": "Remove from category",
+ "e6f381ba": "Display name",
+ "1699aa9a": "Display name…",
+ "0543932a": "The name shown in the sidebar. Leave it empty to show the folder's own name; the folder's own name does not change."
 }

@@ -2914,5 +2914,9 @@
  "208ad619": "Buka folder apabila seretan berhenti padanya",
  "419b8a34": "Menahan fail di atas folder (dalam senarai, bar sisi atau pokok) seketika akan membukanya, supaya lepasan boleh dibuat lebih dalam",
  "61a57be9": "Datang dengan Shift+F10, atau dengan “Sentiasa semua perintah dalam menu klik kanan” dihidupkan (Shift+klik kanan membuka menu klasik Windows)",
- "a9f9aa0e": "Folder yang dibuka dalam File Explorer dibuka dalam rustyfiles, siapa pun yang membukanya"
+ "a9f9aa0e": "Folder yang dibuka dalam File Explorer dibuka dalam rustyfiles, siapa pun yang membukanya",
+ "ba05f887": "Alih keluar daripada kategori",
+ "e6f381ba": "Nama paparan",
+ "1699aa9a": "Nama paparan…",
+ "0543932a": "Nama yang dipaparkan dalam bar sisi. Biarkan kosong untuk memaparkan nama folder itu sendiri; nama folder itu sendiri tidak berubah."
 }

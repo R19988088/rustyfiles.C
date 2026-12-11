@@ -2914,5 +2914,9 @@
  "208ad619": "Otevřít složku, když nad ní přetahování setrvá",
  "419b8a34": "Podržení souborů na chvíli nad složkou (v seznamu, na postranním panelu nebo ve stromu) ji otevře, takže je lze pustit hlouběji",
  "61a57be9": "Zobrazí se pomocí Shift+F10 nebo při zapnuté volbě „Vždy všechny příkazy v místní nabídce“ (Shift+pravé tlačítko otevře klasickou nabídku Windows)",
- "a9f9aa0e": "Složka otevřená v Průzkumníku souborů se otevře v rustyfiles, bez ohledu na to, kdo ji otevřel"
+ "a9f9aa0e": "Složka otevřená v Průzkumníku souborů se otevře v rustyfiles, bez ohledu na to, kdo ji otevřel",
+ "ba05f887": "Odebrat z kategorie",
+ "e6f381ba": "Zobrazovaný název",
+ "1699aa9a": "Zobrazovaný název…",
+ "0543932a": "Název zobrazený na postranním panelu. Ponechte prázdné, chcete-li zobrazit vlastní název složky; vlastní název složky se nemění."
 }

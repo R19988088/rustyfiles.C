@@ -888,6 +888,15 @@ pub struct Settings {
     pub saved_sessions: Vec<NamedSession>,
     /// User pins. `None` = the default known folders.
     pub pinned: Option<Vec<PathBuf>>,
+    /// Folders the user dropped on one of their own folders' rows (Downloads, Pictures…), as that folder's other places: the row
+    /// opens to them, with the Windows folder first (a request of 2026-12-11). The key is `places::category_key`; the paths stand in
+    /// the order they were dropped in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub category_folders: Vec<(String, PathBuf)>,
+    /// The names shown for the entries of those categories ("备注名", a request of 2026-12-11): the sidebar says this instead of the
+    /// folder's own name, which stays as it is on disk. The key is `places::category_key`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub category_names: Vec<(String, PathBuf, String)>,
     /// Folder aliases: `@name` in the address box (Files' folder aliases).
     pub folder_aliases: std::collections::BTreeMap<String, PathBuf>,
     /// The drives that are not listed (the sidebar, the Home page, the address bar's list of drives), as letters ("V"). A drive
@@ -1650,6 +1659,8 @@ impl Default for Settings {
             session_active: 0,
             saved_sessions: Vec::new(),
             pinned: None,
+            category_folders: Vec::new(),
+            category_names: Vec::new(),
             folder_aliases: Default::default(),
             hidden_drives: Vec::new(),
             hidden_places: Vec::new(),
@@ -2862,6 +2873,25 @@ mod lenient_tests {
         assert!(back.sidebar_user_folders);
         // the section is a switch of its own: the pins are not touched
         assert_eq!(back.pinned, Settings::default().pinned);
+    }
+
+    #[test]
+    fn category_folders_default_empty_and_round_trip() {
+        assert!(Settings::default().category_folders.is_empty());
+        assert!(Settings::parse_lenient("theme = \"dark\"\n").unwrap().category_folders.is_empty(), "older settings files omit the new option");
+        let s = Settings {
+            category_folders: vec![("downloads".to_string(), std::path::PathBuf::from(r"D:\Downloads"))],
+            category_names: vec![("downloads".to_string(), std::path::PathBuf::from(r"D:\Downloads"), "D 盘下载".to_string())],
+            ..Default::default()
+        };
+        let text = toml::to_string_pretty(&s).unwrap();
+        assert!(text.contains("category_folders"), "a category folder is kept: {text}");
+        assert!(text.contains("category_names"), "a category name is kept: {text}");
+        let back = Settings::parse_lenient(&text).unwrap();
+        assert_eq!(back.category_folders, s.category_folders);
+        assert_eq!(back.category_names, s.category_names);
+        assert!(!toml::to_string_pretty(&Settings::default()).unwrap().contains("category_folders"), "default settings must not gain keys");
+        assert!(!toml::to_string_pretty(&Settings::default()).unwrap().contains("category_names"), "default settings must not gain keys");
     }
 
     #[test]

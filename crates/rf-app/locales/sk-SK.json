@@ -2914,5 +2914,9 @@
  "208ad619": "Otvoriť priečinok, keď sa nad ním zastaví presúvanie",
  "419b8a34": "Ak súbory na chvíľu podržíte nad priečinkom (v zozname, bočnom paneli alebo strome), priečinok sa otvorí a môžete ich pustiť hlbšie",
  "61a57be9": "Dostupné cez Shift+F10 alebo keď je zapnuté „Vždy všetky príkazy v kontextovej ponuke“ (Shift+pravé tlačidlo otvorí klasickú ponuku Windows)",
- "a9f9aa0e": "Priečinok otvorený v Prieskumníku súborov sa otvorí v rustyfiles, bez ohľadu na to, kto ho otvoril"
+ "a9f9aa0e": "Priečinok otvorený v Prieskumníku súborov sa otvorí v rustyfiles, bez ohľadu na to, kto ho otvoril",
+ "ba05f887": "Odstrániť z kategórie",
+ "e6f381ba": "Zobrazovaný názov",
+ "1699aa9a": "Zobrazovaný názov…",
+ "0543932a": "Názov zobrazený na bočnom paneli. Ak ho necháte prázdny, zobrazí sa vlastný názov priečinka; vlastný názov priečinka sa nemení."
 }

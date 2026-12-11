@@ -2914,5 +2914,9 @@
  "208ad619": "Een map openen als een sleepactie erop blijft rusten",
  "419b8a34": "Bestanden even boven een map houden (in de lijst, de zijbalk of de boomstructuur) opent de map, zodat neerzetten dieper kan",
  "61a57be9": "Komt met Shift+F10, of als “Altijd alle opdrachten in het snelmenu” aanstaat (Shift+rechtsklik opent het klassieke Windows-menu)",
- "a9f9aa0e": "Een map die in Verkenner wordt geopend, gaat open in rustyfiles, ongeacht wie hem opende"
+ "a9f9aa0e": "Een map die in Verkenner wordt geopend, gaat open in rustyfiles, ongeacht wie hem opende",
+ "ba05f887": "Uit categorie verwijderen",
+ "e6f381ba": "Weergavenaam",
+ "1699aa9a": "Weergavenaam…",
+ "0543932a": "De naam die in de zijbalk wordt getoond. Laat leeg om de eigen naam van de map te tonen; de eigen naam van de map verandert niet."
 }

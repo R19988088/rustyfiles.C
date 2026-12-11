@@ -1,6 +1,6 @@
 //! Shared sidebar/home data: drives and pinned folders, loaded off the UI thread.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use gpui_kit::assets::IconName as L;
 use gpui_kit::*;
@@ -340,7 +340,7 @@ fn same_recent(a: &[Recent], b: &[Recent]) -> bool {
 }
 
 /// Whether two paths name the same folder, whatever the letters' case and a trailing separator. Pure.
-fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+pub fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
     let plain = |p: &std::path::Path| p.to_string_lossy().trim_end_matches(['\\', '/']).to_lowercase();
     plain(a) == plain(b)
 }
@@ -780,6 +780,191 @@ pub fn pins_follow(cx: &mut App, from: &std::path::Path, to: Option<&std::path::
     }
 }
 
+/// The key a known folder's category is kept under in `Settings::category_folders`: stable, independent of the interface language.
+pub fn category_key(k: KnownFolder) -> &'static str {
+    match k {
+        KnownFolder::Desktop => "desktop",
+        KnownFolder::Downloads => "downloads",
+        KnownFolder::Documents => "documents",
+        KnownFolder::Pictures => "pictures",
+        KnownFolder::Music => "music",
+        KnownFolder::Videos => "videos",
+        KnownFolder::Profile => "profile",
+    }
+}
+
+/// The name the user gave a category entry (its "备注名"), if any. The folder's own name is untouched.
+pub fn category_name(k: KnownFolder, path: &std::path::Path, s: &crate::settings::Settings) -> Option<String> {
+    let key = category_key(k);
+    s.category_names.iter().find(|(entry_key, p, _)| entry_key == key && same_folder(p, path)).map(|(_, _, name)| name.clone())
+}
+
+/// Sets (or, with an empty name, clears) the name shown for a category entry. Returns whether the setting changed.
+pub fn set_category_name(cx: &mut App, k: KnownFolder, path: &std::path::Path, name: &str) -> bool {
+    let key = category_key(k);
+    let name = name.trim();
+    let current = cx
+        .global::<crate::settings::Settings>()
+        .category_names
+        .iter()
+        .find(|(entry_key, p, _)| entry_key == key && same_folder(p, path))
+        .map(|(_, _, name)| name.clone());
+    if name.is_empty() {
+        if current.is_none() {
+            return false;
+        }
+        let path = path.to_path_buf();
+        crate::settings::update(cx, move |s| {
+            s.category_names.retain(|(entry_key, p, _)| !(entry_key == key && same_folder(p, &path)));
+        });
+        return true;
+    }
+    if current.as_deref() == Some(name) {
+        return false;
+    }
+    let (path, name) = (path.to_path_buf(), name.to_string());
+    match current {
+        Some(_) => crate::settings::update(cx, move |s| {
+            if let Some(entry) = s.category_names.iter_mut().find(|(entry_key, p, _)| entry_key == key && same_folder(p, &path)) {
+                entry.2 = name;
+            }
+        }),
+        None => crate::settings::update(cx, move |s| s.category_names.push((key.to_string(), path, name))),
+    }
+    true
+}
+
+/// The category names after `from` was deleted (`to` None) or moved or renamed to `to`: a name on it or inside it goes, or follows it.
+/// `None` when no name is touched.
+pub fn category_names_after(list: &[(String, PathBuf, String)], from: &std::path::Path, to: Option<&std::path::Path>) -> Option<Vec<(String, PathBuf, String)>> {
+    let touched = |p: &PathBuf| p.starts_with(from);
+    if !list.iter().any(|(_, p, _)| touched(p)) {
+        return None;
+    }
+    Some(
+        list.iter()
+            .filter_map(|(key, p, name)| match (p.strip_prefix(from), to) {
+                (Ok(_), None) => None,
+                (Ok(rest), Some(to)) => {
+                    let path = if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) };
+                    Some((key.clone(), path, name.clone()))
+                }
+                (Err(_), _) => Some((key.clone(), p.clone(), name.clone())),
+            })
+            .collect(),
+    )
+}
+
+/// Applies [`category_names_after`] to the settings.
+pub fn category_names_follow(cx: &mut App, from: &std::path::Path, to: Option<&std::path::Path>) {
+    let list = cx.global::<crate::settings::Settings>().category_names.clone();
+    if let Some(next) = category_names_after(&list, from, to) {
+        crate::settings::update(cx, move |s| s.category_names = next);
+    }
+}
+
+/// The folders the user added to `k`'s category, in the order they were dropped in. The Windows folder itself is not in the list: it
+/// is the category's first entry and is always there.
+pub fn category_places(k: KnownFolder, s: &crate::settings::Settings) -> Vec<PathBuf> {
+    let key = category_key(k);
+    s.category_folders.iter().filter(|(entry_key, _)| entry_key == key).map(|(_, path)| path.clone()).collect()
+}
+
+/// Adds `path` to `k`'s category (a folder dropped on the row), once. The Windows folder itself is not an addition.
+/// Returns whether the list changed.
+pub fn add_category_place(cx: &mut App, k: KnownFolder, path: PathBuf) -> bool {
+    if !path.is_dir() {
+        return false;
+    }
+    if let Some(default) = k.path()
+        && same_folder(&default, &path)
+    {
+        return false;
+    }
+    let key = category_key(k);
+    let already = cx
+        .global::<crate::settings::Settings>()
+        .category_folders
+        .iter()
+        .any(|(entry_key, p)| entry_key == key && same_folder(p, &path));
+    if already {
+        return false;
+    }
+    crate::settings::update(cx, move |s| s.category_folders.push((key.to_string(), path)));
+    true
+}
+
+/// Takes `path` out of `k`'s category (the folder itself stays where it is). Returns whether the list changed.
+pub fn remove_category_place(cx: &mut App, k: KnownFolder, path: &std::path::Path) -> bool {
+    let key = category_key(k);
+    let there = cx
+        .global::<crate::settings::Settings>()
+        .category_folders
+        .iter()
+        .any(|(entry_key, p)| entry_key == key && same_folder(p, path));
+    if !there {
+        return false;
+    }
+    let path = path.to_path_buf();
+    crate::settings::update(cx, move |s| {
+        s.category_folders.retain(|(entry_key, p)| !(entry_key == key && same_folder(p, &path)));
+    });
+    true
+}
+
+/// The category folders after `from` was deleted (`to` None) or moved or renamed to `to`: an entry on it or inside it goes, or follows
+/// it. `None` when no entry is touched.
+pub fn category_folders_after(list: &[(String, PathBuf)], from: &std::path::Path, to: Option<&std::path::Path>) -> Option<Vec<(String, PathBuf)>> {
+    let touched = |p: &PathBuf| p.starts_with(from);
+    if !list.iter().any(|(_, p)| touched(p)) {
+        return None;
+    }
+    Some(
+        list.iter()
+            .filter_map(|(key, p)| match (p.strip_prefix(from), to) {
+                (Ok(_), None) => None,
+                (Ok(rest), Some(to)) => Some((key.clone(), if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) })),
+                (Err(_), _) => Some((key.clone(), p.clone())),
+            })
+            .collect(),
+    )
+}
+
+/// Applies [`category_folders_after`] to the settings.
+pub fn category_folders_follow(cx: &mut App, from: &std::path::Path, to: Option<&std::path::Path>) {
+    let list = cx.global::<crate::settings::Settings>().category_folders.clone();
+    if let Some(next) = category_folders_after(&list, from, to) {
+        crate::settings::update(cx, move |s| s.category_folders = next);
+    }
+}
+
+/// The names of a category's entries: each folder's own name, and, when two share it, the drive after it ("Downloads (C:)",
+/// "Downloads (D:)"), so that the folders of two drives can be told apart.
+pub fn category_labels(paths: &[PathBuf]) -> Vec<String> {
+    let names: Vec<String> = paths.iter().map(|p| rf_core::history::pin_name(p)).collect();
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            if names.iter().filter(|n| *n == name).count() < 2 {
+                return name.clone();
+            }
+            let tail = drive_of(&paths[i]).or_else(|| paths[i].parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()));
+            match tail {
+                Some(tail) => format!("{name} ({tail})"),
+                None => name.clone(),
+            }
+        })
+        .collect()
+}
+
+/// "C:" of a path on a drive; `None` for a share or a path without a letter.
+fn drive_of(p: &Path) -> Option<String> {
+    let s = p.to_string_lossy();
+    let b = s.as_bytes();
+    (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic()).then(|| format!("{}:", (b[0] as char).to_ascii_uppercase()))
+}
+
 #[cfg(test)]
 mod cloud_row_tests {
     use super::same_folder;
@@ -828,6 +1013,55 @@ mod pins_follow_tests {
         );
         assert_eq!(pins_after(&pins, Path::new(r"C:\a\Wor"), None), None, "a name that only starts the same is another folder");
         assert_eq!(pins_after(&pins, Path::new(r"E:\x"), None), None);
+    }
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::{category_folders_after, category_labels, category_names_after};
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn two_downloads_folders_are_told_apart_by_their_drive() {
+        let paths = [PathBuf::from(r"C:\Users\a\Downloads"), PathBuf::from(r"D:\Downloads"), PathBuf::from(r"C:\Users\a\Pictures")];
+        assert_eq!(category_labels(&paths), ["Downloads (C:)", "Downloads (D:)", "Pictures"]);
+    }
+
+    #[test]
+    fn a_categories_folder_follows_a_rename_and_goes_with_a_delete() {
+        let list = vec![("downloads".to_string(), PathBuf::from(r"D:\Downloads")), ("downloads".to_string(), PathBuf::from(r"E:\Stuff\Downloads"))];
+        assert_eq!(
+            category_folders_after(&list, Path::new(r"E:\Stuff"), Some(Path::new(r"E:\Things"))),
+            Some(vec![
+                ("downloads".to_string(), PathBuf::from(r"D:\Downloads")),
+                ("downloads".to_string(), PathBuf::from(r"E:\Things\Downloads"))
+            ])
+        );
+        assert_eq!(
+            category_folders_after(&list, Path::new(r"D:\Downloads"), None),
+            Some(vec![("downloads".to_string(), PathBuf::from(r"E:\Stuff\Downloads"))])
+        );
+        assert_eq!(category_folders_after(&list, Path::new(r"F:\x"), None), None);
+    }
+
+    #[test]
+    fn a_category_name_follows_a_rename_and_goes_with_a_delete() {
+        let list = vec![
+            ("downloads".to_string(), PathBuf::from(r"C:\Users\a\Downloads"), "C 盘下载".to_string()),
+            ("downloads".to_string(), PathBuf::from(r"D:\Downloads"), "D 盘下载".to_string()),
+        ];
+        assert_eq!(
+            category_names_after(&list, Path::new(r"D:\Downloads"), Some(Path::new(r"E:\Downloads"))),
+            Some(vec![
+                ("downloads".to_string(), PathBuf::from(r"C:\Users\a\Downloads"), "C 盘下载".to_string()),
+                ("downloads".to_string(), PathBuf::from(r"E:\Downloads"), "D 盘下载".to_string())
+            ])
+        );
+        assert_eq!(
+            category_names_after(&list, Path::new(r"C:\Users\a"), None),
+            Some(vec![("downloads".to_string(), PathBuf::from(r"D:\Downloads"), "D 盘下载".to_string())])
+        );
+        assert_eq!(category_names_after(&list, Path::new(r"F:\x"), None), None);
     }
 }
 

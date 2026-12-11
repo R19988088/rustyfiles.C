@@ -1689,9 +1689,11 @@ pub fn delete_ex(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, 
 }
 
 fn delete_now(cx: &mut App, paths: Vec<std::path::PathBuf>, permanent: bool, record: bool) {
-    // a pinned folder that is deleted leaves the sidebar (its question was answered before this)
+    // a pinned folder that is deleted leaves the sidebar (its question was answered before this), and a folder of a category goes
     for p in &paths {
         crate::places::pins_follow(cx, p, None);
+        crate::places::category_folders_follow(cx, p, None);
+        crate::places::category_names_follow(cx, p, None);
     }
     let title = if permanent {
         format!("{} {}", t!("Kalıcı olarak siliniyor:"), named(&paths))

@@ -2914,5 +2914,9 @@
  "208ad619": "Abrir una carpeta cuando un arrastre se detiene sobre ella",
  "419b8a34": "Mantener archivos un momento sobre una carpeta (en la lista, la barra lateral o el árbol) la abre, para que se pueda soltar más adentro",
  "61a57be9": "Viene con Shift+F10, o con «Siempre todos los comandos en el menú contextual» activado (Shift+clic derecho abre el menú clásico de Windows)",
- "a9f9aa0e": "Una carpeta abierta en el Explorador de archivos se abre en rustyfiles, sin importar quién la abrió"
+ "a9f9aa0e": "Una carpeta abierta en el Explorador de archivos se abre en rustyfiles, sin importar quién la abrió",
+ "ba05f887": "Quitar de la categoría",
+ "e6f381ba": "Nombre visible",
+ "1699aa9a": "Nombre visible…",
+ "0543932a": "El nombre que se muestra en la barra lateral. Déjalo vacío para mostrar el nombre propio de la carpeta; el nombre propio de la carpeta no cambia."
 }

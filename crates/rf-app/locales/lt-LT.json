@@ -2914,5 +2914,9 @@
  "208ad619": "Atidaryti aplanką, kai ant jo sustoja tempiamas elementas",
  "419b8a34": "Šiek tiek palaikius failus virš aplanko (sąraše, šoninėje juostoje ar medyje), jis atsidaro, todėl failus galima numesti giliau",
  "61a57be9": "Pasiekiama su Shift+F10 arba kai įjungta „Visada visos komandos kontekstiniame meniu“ (Shift + dešinysis pelės klavišas atidaro klasikinį Windows meniu)",
- "a9f9aa0e": "Failų naršyklėje atidarytas aplankas atidaromas rustyfiles, nesvarbu, kas jį atidarė"
+ "a9f9aa0e": "Failų naršyklėje atidarytas aplankas atidaromas rustyfiles, nesvarbu, kas jį atidarė",
+ "ba05f887": "Pašalinti iš kategorijos",
+ "e6f381ba": "Rodomas pavadinimas",
+ "1699aa9a": "Rodomas pavadinimas…",
+ "0543932a": "Pavadinimas, rodomas šoninėje juostoje. Palikite tuščią, kad būtų rodomas savasis aplanko pavadinimas; pats aplanko pavadinimas nesikeičia."
 }

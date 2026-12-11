@@ -2914,5 +2914,9 @@
  "208ad619": "Apri una cartella quando il trascinamento si ferma su di essa",
  "419b8a34": "Tenere i file per un istante sopra una cartella (nell'elenco, nella barra laterale o nell'albero) la apre, così il rilascio può avvenire più in profondità",
  "61a57be9": "Disponibile con Maiusc+F10, o con \"Sempre tutti i comandi nel menu contestuale\" attivo (Maiusc+clic destro apre il menu classico di Windows)",
- "a9f9aa0e": "Una cartella aperta in Esplora file si apre in rustyfiles, a prescindere da chi l'ha aperta"
+ "a9f9aa0e": "Una cartella aperta in Esplora file si apre in rustyfiles, a prescindere da chi l'ha aperta",
+ "ba05f887": "Rimuovi dalla categoria",
+ "e6f381ba": "Nome visualizzato",
+ "1699aa9a": "Nome visualizzato…",
+ "0543932a": "Il nome mostrato nella barra laterale. Lascialo vuoto per mostrare il nome della cartella; il nome della cartella non cambia."
 }

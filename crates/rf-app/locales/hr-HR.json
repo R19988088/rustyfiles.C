@@ -2914,5 +2914,9 @@
  "208ad619": "Otvori mapu kad povlačenje miruje na njoj",
  "419b8a34": "Zadržavanje datoteka na trenutak iznad mape (na popisu, bočnoj traci ili stablu) otvara je, pa se datoteke mogu ispustiti dublje",
  "61a57be9": "Dolazi uz Shift+F10 ili kad je uključeno \"Uvijek prikaži svaku naredbu u izborniku desnog klika\" (Shift+desni klik otvara klasični izbornik sustava Windows)",
- "a9f9aa0e": "Mapa otvorena u File Exploreru otvara se u rustyfiles, bez obzira na to tko ju je otvorio"
+ "a9f9aa0e": "Mapa otvorena u File Exploreru otvara se u rustyfiles, bez obzira na to tko ju je otvorio",
+ "ba05f887": "Ukloni iz kategorije",
+ "e6f381ba": "Prikazani naziv",
+ "1699aa9a": "Prikazani naziv…",
+ "0543932a": "Naziv koji se prikazuje na bočnoj traci. Ostavite prazno za prikaz vlastitog naziva mape; vlastiti naziv mape se ne mijenja."
 }

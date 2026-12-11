@@ -2914,5 +2914,9 @@
  "208ad619": "Deschide un folder când tragerea se oprește deasupra lui",
  "419b8a34": "Ținerea fișierelor o clipă deasupra unui folder (în listă, în bara laterală sau în arbore) îl deschide, astfel încât fișierele să poată fi plasate mai adânc",
  "61a57be9": "Apare cu Shift+F10 sau când „Întotdeauna toate comenzile în meniul contextual” este activat (Shift+clic dreapta deschide meniul clasic Windows)",
- "a9f9aa0e": "Un folder deschis în Exploratorul de fișiere se deschide în rustyfiles, indiferent cine l-a deschis"
+ "a9f9aa0e": "Un folder deschis în Exploratorul de fișiere se deschide în rustyfiles, indiferent cine l-a deschis",
+ "ba05f887": "Elimină din categorie",
+ "e6f381ba": "Nume afișat",
+ "1699aa9a": "Nume afișat…",
+ "0543932a": "Numele afișat în bara laterală. Lăsați gol pentru a afișa numele propriu al folderului; numele propriu al folderului nu se schimbă."
 }

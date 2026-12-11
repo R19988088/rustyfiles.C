@@ -2914,5 +2914,9 @@
  "208ad619": "Avaa kansio, kun vedettävät kohteet viipyvät sen päällä",
  "419b8a34": "Kun tiedostoja pidetään hetken kansion päällä (luettelossa, sivupalkissa tai puussa), kansio avautuu, jolloin pudotuksen voi tehdä syvemmälle",
  "61a57be9": "Tulee Shift+F10:llä tai kun asetus \"Näytä aina kaikki komennot pikavalikossa\" on käytössä (Shift+hiiren kakkospainike avaa Windowsin perinteisen valikon)",
- "a9f9aa0e": "Resurssienhallinnassa avattu kansio avautuu rustyfilesissa, riippumatta siitä, kuka sen avasi"
+ "a9f9aa0e": "Resurssienhallinnassa avattu kansio avautuu rustyfilesissa, riippumatta siitä, kuka sen avasi",
+ "ba05f887": "Poista luokasta",
+ "e6f381ba": "Näytettävä nimi",
+ "1699aa9a": "Näytettävä nimi…",
+ "0543932a": "Sivupalkissa näytettävä nimi. Jätä tyhjäksi, niin kansio näytetään omalla nimellään; kansion oma nimi ei muutu."
 }

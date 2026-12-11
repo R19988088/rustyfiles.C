@@ -2914,5 +2914,9 @@
  "208ad619": "Ouvrir un dossier quand un glisser s'y arrête",
  "419b8a34": "Maintenir des fichiers un instant au-dessus d'un dossier (dans la liste, le volet latéral ou l'arborescence) l'ouvre, pour pouvoir déposer plus profondément",
  "61a57be9": "Disponible avec Maj+F10, ou lorsque « Toujours afficher chaque commande dans le menu contextuel » est activé (Maj+clic droit ouvre le menu classique de Windows)",
- "a9f9aa0e": "Un dossier ouvert dans l'Explorateur de fichiers s'ouvre dans rustyfiles, quel que soit celui qui l'a ouvert"
+ "a9f9aa0e": "Un dossier ouvert dans l'Explorateur de fichiers s'ouvre dans rustyfiles, quel que soit celui qui l'a ouvert",
+ "ba05f887": "Retirer de la catégorie",
+ "e6f381ba": "Nom affiché",
+ "1699aa9a": "Nom affiché…",
+ "0543932a": "Le nom affiché dans la barre latérale. Laissez vide pour afficher le nom propre du dossier ; le nom propre du dossier ne change pas."
 }

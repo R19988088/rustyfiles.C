@@ -2914,5 +2914,9 @@
  "208ad619": "Åpne en mappe når et dratt element hviler på den",
  "419b8a34": "Holder du filer over en mappe (i listen, sidefeltet eller treet) et øyeblikk, åpnes den, slik at du kan slippe dypere",
  "61a57be9": "Kommer med Shift+F10, eller når «Alltid alle kommandoer i høyreklikkmenyen» er på (Shift + høyreklikk åpner Windows' klassiske meny)",
- "a9f9aa0e": "En mappe åpnet i Filutforsker åpnes i rustyfiles, uansett hvem som åpnet den"
+ "a9f9aa0e": "En mappe åpnet i Filutforsker åpnes i rustyfiles, uansett hvem som åpnet den",
+ "ba05f887": "Fjern fra kategori",
+ "e6f381ba": "Visningsnavn",
+ "1699aa9a": "Visningsnavn…",
+ "0543932a": "Navnet som vises i sidepanelet. La det stå tomt for å vise mappens eget navn; mappens eget navn endres ikke."
 }

@@ -2914,5 +2914,9 @@
  "208ad619": "Abrir uma pasta quando o item arrastado fica parado sobre ela",
  "419b8a34": "Manter ficheiros sobre uma pasta (na lista, na barra lateral ou na árvore) por um instante abre-a, para que se possa largar mais fundo",
  "61a57be9": "Vem com Shift+F10, ou com “Sempre todos os comandos no menu de contexto” ativado (Shift+clique direito abre o menu clássico do Windows)",
- "a9f9aa0e": "Uma pasta aberta no Explorador de Ficheiros abre no rustyfiles, quem quer que a tenha aberto"
+ "a9f9aa0e": "Uma pasta aberta no Explorador de Ficheiros abre no rustyfiles, quem quer que a tenha aberto",
+ "ba05f887": "Remover da categoria",
+ "e6f381ba": "Nome apresentado",
+ "1699aa9a": "Nome apresentado…",
+ "0543932a": "O nome mostrado na barra lateral. Deixe vazio para mostrar o nome próprio da pasta; o nome próprio da pasta não muda."
 }

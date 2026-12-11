@@ -2914,5 +2914,9 @@
  "208ad619": "Åbn en mappe, når et træk bliver liggende over den",
  "419b8a34": "Hvis du holder filer et øjeblik over en mappe (på listen, i sidepanelet eller i træet), åbnes den, så filerne kan slippes dybere",
  "61a57be9": "Følger med Shift+F10 eller med “Altid alle kommandoer i højrekliksmenuen” slået til (Shift+højreklik åbner Windows’ klassiske menu)",
- "a9f9aa0e": "En mappe åbnet i Stifinder åbnes i rustyfiles, uanset hvem der åbnede den"
+ "a9f9aa0e": "En mappe åbnet i Stifinder åbnes i rustyfiles, uanset hvem der åbnede den",
+ "ba05f887": "Fjern fra kategori",
+ "e6f381ba": "Vist navn",
+ "1699aa9a": "Vist navn…",
+ "0543932a": "Navnet, der vises i sidebjælken. Lad det være tomt for at vise mappens eget navn; mappens eget navn ændres ikke."
 }

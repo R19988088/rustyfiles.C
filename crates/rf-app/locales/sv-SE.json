@@ -2914,5 +2914,9 @@
  "208ad619": "Öppna en mapp när en dragning stannar över den",
  "419b8a34": "Om du håller filer en stund över en mapp (i listan, sidofältet eller trädet) öppnas den, så att du kan släppa filerna djupare",
  "61a57be9": "Följer med Shift+F10, eller när ”Visa alltid alla kommandon i snabbmenyn” är på (Skift+högerklick öppnar Windows klassiska meny)",
- "a9f9aa0e": "En mapp som öppnats i Utforskaren öppnas i rustyfiles, oavsett vem som öppnade den"
+ "a9f9aa0e": "En mapp som öppnats i Utforskaren öppnas i rustyfiles, oavsett vem som öppnade den",
+ "ba05f887": "Ta bort från kategori",
+ "e6f381ba": "Visningsnamn",
+ "1699aa9a": "Visningsnamn…",
+ "0543932a": "Namnet som visas i sidofältet. Lämna tomt för att visa mappens eget namn; mappens eget namn ändras inte."
 }

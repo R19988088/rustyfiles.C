@@ -2914,5 +2914,9 @@
  "208ad619": "Mở thư mục khi kéo dừng trên đó",
  "419b8a34": "Giữ tệp trên một thư mục (trong danh sách, thanh bên hoặc cây) một lúc sẽ mở thư mục đó, để có thể thả vào sâu hơn",
  "61a57be9": "Có với Shift+F10, hoặc khi bật \"Luôn hiện mọi lệnh trong menu chuột phải\" (Shift+chuột phải mở menu cổ điển của Windows)",
- "a9f9aa0e": "Thư mục được mở trong File Explorer sẽ mở trong rustyfiles, bất kể ai đã mở"
+ "a9f9aa0e": "Thư mục được mở trong File Explorer sẽ mở trong rustyfiles, bất kể ai đã mở",
+ "ba05f887": "Xóa khỏi danh mục",
+ "e6f381ba": "Tên hiển thị",
+ "1699aa9a": "Tên hiển thị…",
+ "0543932a": "Tên được hiển thị trên thanh bên. Để trống để hiển thị tên riêng của thư mục; tên riêng của thư mục không thay đổi."
 }

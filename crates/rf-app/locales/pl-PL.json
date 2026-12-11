@@ -2914,5 +2914,9 @@
  "208ad619": "Otwieranie folderu, gdy przeciągany element zatrzyma się nad nim",
  "419b8a34": "Przytrzymanie plików nad folderem (na liście, w panelu bocznym lub w drzewie) przez chwilę otwiera go, dzięki czemu można upuścić je głębiej",
  "61a57be9": "Dostępne pod Shift+F10 lub gdy włączono „Zawsze wszystkie polecenia w menu kontekstowym” (Shift + prawy przycisk myszy otwiera klasyczne menu Windows)",
- "a9f9aa0e": "Folder otwarty w Eksploratorze plików otwiera się w rustyfiles, niezależnie od tego, kto go otworzył"
+ "a9f9aa0e": "Folder otwarty w Eksploratorze plików otwiera się w rustyfiles, niezależnie od tego, kto go otworzył",
+ "ba05f887": "Usuń z kategorii",
+ "e6f381ba": "Nazwa wyświetlana",
+ "1699aa9a": "Nazwa wyświetlana…",
+ "0543932a": "Nazwa wyświetlana na pasku bocznym. Pozostaw puste, aby wyświetlić własną nazwę folderu; własna nazwa folderu nie zmienia się."
 }

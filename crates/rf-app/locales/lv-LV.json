@@ -2914,5 +2914,9 @@
  "208ad619": "Atvērt mapi, kad uz tās apstājas velkamais",
  "419b8a34": "Ja faili brīdi tiek turēti virs mapes (sarakstā, sānjoslā vai kokā), tā atveras, lai nomešanu varētu veikt dziļāk",
  "61a57be9": "Pieejama ar Shift+F10 vai tad, kad ieslēgts „Vienmēr visas komandas konteksta izvēlnē” (Shift + labais klikšķis atver Windows klasisko izvēlni)",
- "a9f9aa0e": "Failu pārlūkā atvērta mape tiek atvērta programmā rustyfiles neatkarīgi no tā, kas to atvēra"
+ "a9f9aa0e": "Failu pārlūkā atvērta mape tiek atvērta programmā rustyfiles neatkarīgi no tā, kas to atvēra",
+ "ba05f887": "Dzēst no kategorijas",
+ "e6f381ba": "Rādāmais nosaukums",
+ "1699aa9a": "Rādāmais nosaukums…",
+ "0543932a": "Nosaukums, kas tiek rādīts sānu joslā. Atstājiet tukšu, lai rādītu mapes pašas nosaukumu; mapes pašas nosaukums nemainās."
 }

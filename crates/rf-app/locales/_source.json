@@ -17687,5 +17687,29 @@
   "key": "Explorer'da açılan bir klasör, onu kim açmış olursa olsun rustyfiles'ta açılır",
   "tr": "Explorer'da açılan bir klasör, onu kim açmış olursa olsun rustyfiles'ta açılır",
   "en": "A folder opened in File Explorer opens in rustyfiles, whoever opened it"
+ },
+ {
+  "id": "ba05f887",
+  "key": "Kategoriden kaldır",
+  "tr": "Kategoriden kaldır",
+  "en": "Remove from category"
+ },
+ {
+  "id": "e6f381ba",
+  "key": "Görünen ad",
+  "tr": "Görünen ad",
+  "en": "Display name"
+ },
+ {
+  "id": "1699aa9a",
+  "key": "Görünen ad…",
+  "tr": "Görünen ad…",
+  "en": "Display name…"
+ },
+ {
+  "id": "0543932a",
+  "key": "Kenar çubuğunda görünen ad. Boş bırakılırsa klasörün kendi adı görünür; klasörün kendi adı değişmez.",
+  "tr": "Kenar çubuğunda görünen ad. Boş bırakılırsa klasörün kendi adı görünür; klasörün kendi adı değişmez.",
+  "en": "The name shown in the sidebar. Leave it empty to show the folder's own name; the folder's own name does not change."
  }
 ]

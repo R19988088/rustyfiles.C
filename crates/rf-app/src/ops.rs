@@ -1160,6 +1160,9 @@ impl FolderView {
                                 crate::tags::update(cx, |t| t.moved(&from, &to));
                                 // a pinned folder renamed in the list: its pin follows it
                                 crate::places::pins_follow(cx, &from, Some(&to));
+                                // and the folder's entry in a category (Downloads, Pictures…) too
+                                crate::places::category_folders_follow(cx, &from, Some(&to));
+                                crate::places::category_names_follow(cx, &from, Some(&to));
                             });
                         }
                         other => {

@@ -2914,5 +2914,9 @@
  "208ad619": "Mappa megnyitása, ha a húzás megáll rajta",
  "419b8a34": "Ha a fájlokat egy pillanatra egy mappa fölött tartja (a listában, az oldalsávon vagy a fában), az megnyílik, így mélyebbre is ejthet",
  "61a57be9": "Shift+F10-zel érhető el, vagy ha a „Mindig minden parancs a helyi menüben” be van kapcsolva (a Shift+jobb gombbal a Windows klasszikus menüje nyílik meg)",
- "a9f9aa0e": "A Fájlkezelőben megnyitott mappa a rustyfiles programban nyílik meg, bárki nyitotta is meg"
+ "a9f9aa0e": "A Fájlkezelőben megnyitott mappa a rustyfiles programban nyílik meg, bárki nyitotta is meg",
+ "ba05f887": "Eltávolítás a kategóriából",
+ "e6f381ba": "Megjelenített név",
+ "1699aa9a": "Megjelenített név…",
+ "0543932a": "Az oldalsávon megjelenő név. Hagyja üresen, ha a mappa saját nevét szeretné megjeleníteni; a mappa saját neve nem változik."
 }
