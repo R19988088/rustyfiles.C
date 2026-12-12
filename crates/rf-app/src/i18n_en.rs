@@ -2227,6 +2227,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Orta boyut", "Medium"),
     ("Çok büyük", "Extra large"),
     ("Adres çubuğundan komut çalıştır", "Run commands from the address bar"),
+    ("Adres çubuğuna yazılanı ara", "Search for what is typed into the address bar"),
+    ("Adres çubuğuna yazılan metin var olan bir yer ya da bir program değilse, açık klasörle sınırlı kalmadan bütün bilgisayarda aranır: ad dizini hangi sürücüleri kapsıyorsa onlarda. Sürücü ya da sunucu yolu gibi bir yol yazıldığında eskisi gibi o yol açılmaya çalışılır", "Text typed into the address bar that is neither an existing place nor a program is searched for on the whole PC, not just in the open folder: on every drive the name index covers. A path, such as a drive or a server path, still goes there as before"),
     ("Adres çubuğunda klasörlerin gerçek adları", "Real folder names in the address bar"),
     ("Yol, Windows'un çevirdiği adlar yerine diskteki adlarla gösterilir (Users, Documents…), programların ve komutların kullandığı gibi", "The path shows the folders' names on the disk (Users, Documents…) instead of the names Windows translates them to, as programs and commands use them"),
     ("Adres çubuğu düğmeleri", "Address bar buttons"),

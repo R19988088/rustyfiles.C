@@ -1,8 +1,8 @@
-//! Commands typed into the address field (GitHub issue 14; setting `address_commands`, on by default as in Explorer).
+//! The address field's Enter: a place, a command (GitHub issue 14; setting `address_commands`, on by default as in Explorer) or a
+//! search (setting `address_search`, on too). This file decides between them for the text confirmed with Enter, in this order:
 //!
 //! Explorer lets one focus the address bar, type `cmd` (or `powershell`, `wt`, `"C:\Tools\a b\x.exe" /s`) and press Enter: the
-//! program starts with the open folder as its working directory and the window stays where it is. This file does that for the
-//! text confirmed with Enter, in this order:
+//! program starts with the open folder as its working directory and the window stays where it is. The same for this file:
 //!
 //! 1. the text is a PLACE, read exactly as before (`parse_location`: absolute or relative path, drive, `%VAR%`, `@alias`, `home`;
 //!    `shell:` places never get here). A relative name is also tried inside the open folder, first, so a folder or file there with
@@ -13,12 +13,20 @@
 //!    tab stays, the field shows its path again. No elevation is asked for.
 //!    A full path to a program typed ALONE (no arguments) names a file that exists, so it is a place and the tab goes to that file,
 //!    as the brief wants ("a folder or file that has the typed name always wins"); the same path with any argument is a command.
-//! 3. neither: the field does what it always did with a path that does not exist (the tab goes there and shows its message).
-//!    Nothing is started. A web address typed here is also "neither": it is handled as every other missing path was, nothing new.
+//! 3. neither: with the setting `address_search` (on), text that reads like a name or a pattern rather than a path ("2024 budget",
+//!    "*.pdf") is a SEARCH of the whole PC — every drive our name index covers, the search the search box runs on Home — and not of
+//!    the open folder alone: an address bar names a place anywhere, and a name looked for only where the tab happens to be is a
+//!    name that stays hidden (the person's own words: "don't limit it to this folder").
+//! 4. anything else — the setting off, or a text that names a path in its own right (a drive, a separator, `%VAR%`, `~`, `@alias`,
+//!    `shell:`, a web address): the field does what it always did with a path that does not exist (the tab goes there and shows its
+//!    message). Nothing is started.
 //!
 //! Looking at the disk, searching for the program and starting it all happen off the UI thread. The look at the disk is given
 //! [`LOOK_LIMIT`]: a dead mapped drive or a slow share must not hold the field; when the disk does not answer in time the text is
 //! taken as a place (what it always was), never as a program.
+//!
+//! A search is not run here: [`Workspace::search_from_address`] gives the text to the tab's folder view, exactly the search the
+//! search box runs on Home (the name index, every indexed drive), and the tab shows its results.
 //!
 //! A program is started ONLY from this file, and this file is entered only from the address field's Enter handler
 //! ([`Workspace::enter_address_text`], and not for a completion that was picked from the list): `parse_location`, `expand_env`, the
@@ -39,7 +47,7 @@ use super::*;
 enum Outcome {
     /// A place that exists (maybe the typed name inside the open folder): go there.
     Go(PathBuf),
-    /// No place and no program: the field does what it did before.
+    /// No place and no program: the text is a search (setting `address_search`), or the field does what it did before.
     Neither,
     /// A program was started (or Windows is still starting it, or the user declined its own prompt: nothing to show).
     Started,
@@ -101,24 +109,40 @@ impl Workspace {
             &text,
             typed.is_relative() && open_dir.is_some(),
         );
-        if !command_possible {
+        // (setting `address_search`) where a text that names no place is looked for: everywhere our name index covers — the empty
+        // root the search box uses on Home — and never "just here". Every page gets that answer: Home, a folder, a search already
+        // running, an archive, an FTP site. It used to be the open folder only, and None on a page that is no folder of the disk;
+        // then a name typed again over a search's results opened as a path (the empty "folder not found" page the person saw with
+        // the text standing in the breadcrumb), and a name typed in a folder was found only if it lived in that folder.
+        let search_root: Option<PathBuf> = Some(PathBuf::new());
+        let query = (cx.global::<crate::settings::Settings>().address_search && !from_completion).then(|| search_text(&text)).flatten();
+        if !command_possible && query.is_none() {
             // the way it always was: go to the place
             self.navigate(loc, window, cx);
             self.focus_active(window, cx);
             cx.notify();
             return;
         }
-        let work = cx.background_spawn(async move { resolve_and_run(&text, &typed, open_dir.as_deref()) });
+        let work = cx.background_spawn(async move { resolve_and_run(&text, &typed, open_dir.as_deref(), command_possible) });
         self.focus_active(window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let outcome = work.await;
-            let _ = this.update_in(cx, |ws, window, cx| ws.finish_address_text(outcome, tab, loc, window, cx));
+            let _ = this.update_in(cx, |ws, window, cx| ws.finish_address_text(outcome, tab, loc, query, search_root, window, cx));
         })
         .detach();
         cx.notify();
     }
 
-    fn finish_address_text(&mut self, outcome: Outcome, tab: Entity<FolderView>, typed: Location, window: &mut Window, cx: &mut Context<Self>) {
+    fn finish_address_text(
+        &mut self,
+        outcome: Outcome,
+        tab: Entity<FolderView>,
+        typed: Location,
+        query: Option<String>,
+        search_root: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let go = |ws: &mut Self, loc: Location, window: &mut Window, cx: &mut Context<Self>| {
             if ws.tabs.get(ws.active).is_some_and(|t| t.view() == &tab) {
                 ws.navigate(loc, window, cx);
@@ -129,7 +153,11 @@ impl Workspace {
         };
         match outcome {
             Outcome::Go(p) => go(self, Location::Path(p), window, cx),
-            Outcome::Neither => go(self, typed, window, cx),
+            // (setting `address_search`) no place went by that name: the text is searched for instead of being opened
+            Outcome::Neither => match (query, search_root) {
+                (Some(q), Some(root)) => self.search_from_address(q, root, tab.clone(), window, cx),
+                _ => go(self, typed, window, cx),
+            },
             Outcome::Started => {}
             Outcome::Failed(why) => {
                 use crate::prompt::{Button, Kind};
@@ -173,6 +201,23 @@ fn picker_file_check_possible(typed: &Path, candidate: &Path, raw_text: &str, fr
 /// (no disk look), except a relative name while a folder is open: that is read against the open folder, which takes the look.
 fn command_possible(is_path: bool, from_completion: bool, picker_open: bool, enabled: bool, text: &str, relative_in_open_dir: bool) -> bool {
     is_path && !from_completion && !picker_open && enabled && (relative_in_open_dir || !addrcmd::is_plain_place(text))
+}
+
+/// The text as a search, when it reads like a name or a pattern rather than a path: `rapor`, `2024 budget`, `*.pdf`. A text that
+/// names a place in its own right — a drive (`C:`), a separator (`docs\`, `\\server`), `%VAR%`, `~`, `@alias`, a `shell:` place, a web
+/// address — is left to the place/command path and shows what it always showed (setting `address_search`).
+fn search_text(text: &str) -> Option<String> {
+    let t = text.trim().trim_matches('"').trim();
+    let bytes = t.as_bytes();
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let place_like = t.is_empty()
+        || t == "."
+        || t == ".."
+        || drive
+        || t.contains(['\\', '/'])
+        || t.to_lowercase().starts_with("shell:")
+        || t.starts_with(['%', '~', '@']);
+    (!place_like).then(|| t.to_string())
 }
 
 /// How long the look at the disk may take in all. Past it the text is taken as a place (see the module doc).
@@ -236,12 +281,15 @@ fn working_dir(open_dir: Option<&Path>) -> PathBuf {
     open_dir.filter(|d| d.is_dir()).map(Path::to_path_buf).or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from(r"C:\"))
 }
 
-/// Place or command or neither, and the starting itself. Runs on a worker thread.
-fn resolve_and_run(text: &str, typed: &Path, open_dir: Option<&Path>) -> Outcome {
+/// Place or command or neither, and the starting itself. Runs on a worker thread. `commands` says whether a text that names no place
+/// may be started as a program (the setting, the list, and never for a picked completion): off, the text is only looked at as a place
+/// and a search may have it.
+fn resolve_and_run(text: &str, typed: &Path, open_dir: Option<&Path>, commands: bool) -> Outcome {
     let began = Instant::now();
     match addrcmd::decide(text, &place_readings(typed, open_dir), &|p| path_exists_in_time(p, began)) {
         Intent::Place(p) => Outcome::Go(p),
         Intent::Neither => Outcome::Neither,
+        Intent::Command(_) if !commands => Outcome::Neither,
         Intent::Command(readings) => {
             let dir = working_dir(open_dir);
             let Some(found) = runcmd::find(&readings, &dir) else { return Outcome::Neither };
@@ -373,15 +421,37 @@ mod tests {
         std::fs::create_dir_all(root.join("cmd")).unwrap();
         std::fs::create_dir_all(root.join("docs")).unwrap();
         // a folder of the same name as the program wins
-        assert!(matches!(super::resolve_and_run("cmd", std::path::Path::new("cmd"), Some(&root)), super::Outcome::Go(p) if p == root.join("cmd")));
-        assert!(matches!(super::resolve_and_run("docs", std::path::Path::new("docs"), Some(&root)), super::Outcome::Go(p) if p == root.join("docs")));
+        assert!(matches!(super::resolve_and_run("cmd", std::path::Path::new("cmd"), Some(&root), true), super::Outcome::Go(p) if p == root.join("cmd")));
+        assert!(matches!(super::resolve_and_run("docs", std::path::Path::new("docs"), Some(&root), true), super::Outcome::Go(p) if p == root.join("docs")));
         // an absolute place that exists
-        assert!(matches!(super::resolve_and_run(&root.to_string_lossy(), &root, None), super::Outcome::Go(p) if p == root));
+        assert!(matches!(super::resolve_and_run(&root.to_string_lossy(), &root, None, true), super::Outcome::Go(p) if p == root));
         // neither a place nor a program: nothing is started
-        assert!(matches!(super::resolve_and_run("no-such-thing-rustyfiles", std::path::Path::new("no-such-thing-rustyfiles"), Some(&root)), super::Outcome::Neither));
-        assert!(matches!(super::resolve_and_run("https://example.com", std::path::Path::new("https://example.com"), Some(&root)), super::Outcome::Neither));
-        assert!(matches!(super::resolve_and_run(r"Z:\no\such\dir", std::path::Path::new(r"Z:\no\such\dir"), None), super::Outcome::Neither));
+        assert!(matches!(super::resolve_and_run("no-such-thing-rustyfiles", std::path::Path::new("no-such-thing-rustyfiles"), Some(&root), true), super::Outcome::Neither));
+        assert!(matches!(super::resolve_and_run("https://example.com", std::path::Path::new("https://example.com"), Some(&root), true), super::Outcome::Neither));
+        assert!(matches!(super::resolve_and_run(r"Z:\no\such\dir", std::path::Path::new(r"Z:\no\such\dir"), None, true), super::Outcome::Neither));
+        // the setting off: a name is only looked at as a place, and never started (`cmd` is no folder of the open one, and no
+        // folder of the test's own is named that here)
+        assert!(matches!(super::resolve_and_run("cmd", std::path::Path::new("cmd"), None, false), super::Outcome::Neither));
+        assert!(matches!(super::resolve_and_run("docs", std::path::Path::new("docs"), Some(&root), false), super::Outcome::Go(p) if p == root.join("docs")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn what_reads_like_a_search_and_what_reads_like_a_path() {
+        use super::search_text;
+        // a name, a phrase, a pattern: looked for
+        for t in ["rapor", "2024 budget", "  yıl sonu  ", "*.pdf", "notes.txt", ".gitignore", "10:30 meeting"] {
+            assert_eq!(search_text(t).as_deref(), Some(t.trim()), "{t}");
+        }
+        // a place in its own right, a variable, an alias, a web address: never searched
+        for t in [
+            "C:", "c:/", r"C:\Users", r"\\server\share", r"docs\sub", "docs/", "%USERPROFILE%", "~", r"~\Downloads", "@proje",
+            "shell:Downloads", "https://example.com", ".", "..", "   ", "",
+        ] {
+            assert_eq!(search_text(t), None, "{t}");
+        }
+        // quotes around a phrase are only the box's
+        assert_eq!(search_text("\"yıl sonu raporu\"").as_deref(), Some("yıl sonu raporu"));
     }
 
     #[test]

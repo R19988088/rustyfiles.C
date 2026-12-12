@@ -3867,6 +3867,13 @@ fn files(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
     ));
     v.push(card(
         p,
+        L::Search,
+        t!("Adres çubuğuna yazılanı ara"),
+        Some(t!("Adres çubuğuna yazılan metin var olan bir yer ya da bir program değilse, açık klasörle sınırlı kalmadan bütün bilgisayarda aranır: ad dizini hangi sürücüleri kapsıyorsa onlarda. Sürücü ya da sunucu yolu gibi bir yol yazıldığında eskisi gibi o yol açılmaya çalışılır")),
+        sw("addr-search", p, s.address_search, |s, v| s.address_search = v),
+    ));
+    v.push(card(
+        p,
         L::FolderTree,
         t!("Adres çubuğunda klasörlerin gerçek adları"),
         Some(t!("Yol, Windows'un çevirdiği adlar yerine diskteki adlarla gösterilir (Users, Documents…), programların ve komutların kullandığı gibi")),

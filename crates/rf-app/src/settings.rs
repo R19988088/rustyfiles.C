@@ -1284,6 +1284,13 @@ pub struct Settings {
     /// started in the open folder, as Explorer does (see `workspace/address_cmd.rs`). On by default, as in Explorer (the issue that asked
     /// for it expects it to work); only a name that IS a program on the search path starts anything, and the switch turns it off.
     pub address_commands: bool,
+    /// Text typed into the address field that names no place and no program is a SEARCH of the whole PC — every drive the name index
+    /// covers, the search the search box runs on Home — and not of the open folder alone: a name is a name wherever it lives, and
+    /// looking only where the tab happens to be hid the file the person was after. A text that names a path in its own right (`C:\…`,
+    /// `docs\`, `%VAR%`, `~`, `@alias`, `shell:`, a web address) still goes there and shows its "not found", as it always did (see
+    /// `workspace/address_cmd.rs`). On by default, and with a switch: it is the fix for a word typed in the box ending on "folder
+    /// not found" instead of finding the file.
+    pub address_search: bool,
     /// The path in the address bar shows the folders' names on the disk (`C:\Users\me\Documents`) instead of the names Windows
     /// translates them to (`C:\Kullanıcılar\me\Belgeler`), as typed or used by programs (issue 442). Off: Explorer's look.
     pub address_real_names: bool,
@@ -1831,6 +1838,7 @@ impl Default for Settings {
             sidebar_tree: false,
             sidebar_tree_follow: true,
             address_commands: true,
+            address_search: true,
             address_real_names: false,
             browse_archives: true,
             quick_compress: QuickCompress::Zip,

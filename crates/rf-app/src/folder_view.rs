@@ -3577,11 +3577,12 @@ impl FolderView {
             }
             return;
         }
-        // search results: as the last search was sorted and laid out (else as the folder searched in, the tab's)
+        // search results: as the last search was sorted and laid out, else a plain details list — the names' own folder, size and
+        // date in columns. Not the tab's look: cards, photos or columns were the look of a folder that is no longer on the screen,
+        // and a search is a list of names from everywhere (the person asked for "a detailed list or icons": details first).
         if matches!(self.location(), Location::Search { .. }) {
-            if let Some(l) = crate::layouts::get(std::path::Path::new(SEARCH_LAYOUT), cx) {
-                self.apply_layout_values(l, false, cx);
-            }
+            let l = crate::layouts::get(std::path::Path::new(SEARCH_LAYOUT), cx).unwrap_or_else(|| first_search_layout(&s));
+            self.apply_layout_values(l, false, cx);
             return;
         }
         if let Location::Tag(id) = self.location() {
@@ -3642,6 +3643,24 @@ impl FolderView {
 enum KnownKind {
     Pictures,
     Downloads,
+}
+
+/// The layout a search opens with before the person changes one: Details, names A to Z — a list of what was found, with each
+/// name's folder, size and date beside it. What they then choose (icons, another sort) is kept for every search after it
+/// ([`SEARCH_LAYOUT`]), so this is only the first look.
+fn first_search_layout(s: &crate::settings::Settings) -> crate::layouts::FolderLayout {
+    crate::layouts::FolderLayout {
+        view: 0,
+        sort: rf_core::SortKey::Name,
+        desc: false,
+        dirs_first: true,
+        files_first: false,
+        row_size: s.default_row_size,
+        grid_size: s.default_grid_size,
+        group: 0,
+        zoom: 1000,
+        then: rf_core::SortThen::NONE,
+    }
 }
 
 /// Pictures and Videos (and folders inside them), or Downloads itself.
@@ -10404,6 +10423,26 @@ mod known_kind_tests {
         // a sibling whose name starts the same is not inside Pictures
         let sibling = std::path::PathBuf::from(format!("{} old", pics.display()));
         assert_eq!(known_kind(&sibling), None);
+    }
+}
+
+#[cfg(test)]
+mod first_search_layout_tests {
+    use super::first_search_layout;
+
+    /// The first search of a session is a details list, names A to Z: the person asked for "a detailed list or icons", and the
+    /// folder's own look (cards, photos) says nothing about results that came from everywhere.
+    #[test]
+    fn a_search_opens_as_a_details_list_sorted_by_name() {
+        let s = crate::settings::Settings::default();
+        let l = first_search_layout(&s);
+        assert_eq!(l.view, 0, "Details");
+        assert_eq!(l.sort, rf_core::SortKey::Name);
+        assert!(!l.desc, "A to Z");
+        assert!(l.dirs_first, "folders first");
+        assert_eq!(l.group, 0, "no groups");
+        assert_eq!(l.row_size, s.default_row_size);
+        assert_eq!(l.grid_size, s.default_grid_size);
     }
 }
 
