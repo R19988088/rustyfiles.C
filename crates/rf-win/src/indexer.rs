@@ -38,8 +38,6 @@ struct Slot {
     changed_since_save: AtomicBool,
     /// Followed through the volume's change journal (NTFS) instead of a recursive watcher.
     journaled: bool,
-    /// A disk with a seek penalty (a hard drive): every walk of it waits until the PC is idle.
-    spinning: bool,
     /// A network share (SMB): walked like any root, but its watcher is not to be trusted — a
     /// re-walk keeps it honest (see [`follow`]).
     network: bool,
@@ -202,7 +200,6 @@ pub fn start(roots: Vec<PathBuf>, dir: PathBuf) {
     let mut slots = Vec::new();
     for root in roots {
         let journaled = crate::usn::query(&root).is_some();
-        let spinning = crate::drives::seek_penalty(&root) == Some(true);
         let network = crate::drives::is_network_path(&root);
         let cloud = !journaled && !network && is_cloud_drive(&root);
         let slot = Arc::new(Slot {
@@ -213,7 +210,6 @@ pub fn start(roots: Vec<PathBuf>, dir: PathBuf) {
             dirty: Mutex::new(HashSet::new()),
             changed_since_save: AtomicBool::new(false),
             journaled,
-            spinning,
             network,
             cloud,
             rescanning: AtomicBool::new(false),
@@ -309,9 +305,10 @@ fn run(slot: Arc<Slot>, cancel: Arc<AtomicBool>) {
         }
         None => {}
     }
-    // a walk again (the saved index stays searchable meanwhile) or any walk of a hard drive: once the PC is idle. Only an SSD's first
-    // walk starts at once: until it is done there is nothing to search.
-    if (loaded || slot.spinning) && !wait_until_idle(&slot.root, &cancel) {
+    // A drive with no index at all is walked now, a hard drive too: until that walk is done a search of the whole PC finds nothing on
+    // it, and the person is already typing in the box. A walk that only brings a saved index up to date still waits for the PC to be
+    // idle — the saved index answers meanwhile, and a walk of a hard disk is minutes of seeking one can hear (IDLE_BEFORE_WALK).
+    if loaded && !wait_until_idle(&slot.root, &cancel) {
         return;
     }
     let fresh = Index::build(&slot.root, &cancel);
@@ -598,7 +595,6 @@ mod tests {
             dirty: Mutex::new(HashSet::new()),
             changed_since_save: AtomicBool::new(false),
             journaled: false,
-            spinning: false,
             network: false,
             cloud: false,
             rescanning: AtomicBool::new(false),
@@ -702,7 +698,6 @@ mod tests {
             dirty: Mutex::new(HashSet::new()),
             changed_since_save: AtomicBool::new(false),
             journaled: true,
-            spinning: false,
             network: false,
             cloud: false,
             rescanning: AtomicBool::new(false),

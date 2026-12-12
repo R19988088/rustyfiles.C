@@ -649,7 +649,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Yerel sürücülerdeki dosya adları bir dizinde tutulur: alt klasörlerde arama milisaniyeler sürer. Dizin arka planda hazırlanır ve güncel tutulur.", "File names on the local drives are kept in an index, so searching subfolders takes milliseconds. The index is built in the background and kept up to date."),
     ("hazırlanıyor…", "indexing…"),
     ("Sabit diskleri de dizinle", "Index hard drives too"),
-    ("Dönen diskler (HDD) varsayılan olarak dizine alınmaz: taranmaları dakikalar sürer ve duyulur. Açılırsa tarama bilgisayar boştayken yapılır.", "Spinning hard drives (HDD) are left out by default: reading one takes minutes and can be heard. When on, the drive is read while the PC is idle."),
+    ("Dönen diskler (HDD) varsayılan olarak dizine alınmaz: taranmaları dakikalar sürer ve duyulur. Açılırsa ilk tarama hemen, sonraki tazelemeler bilgisayar boştayken yapılır.", "Spinning hard drives (HDD) are left out by default: reading one takes minutes and can be heard. When on, the first read starts at once and later ones run while the PC is idle."),
     ("dizinlenemedi", "couldn't be indexed"),
     ("Dizine alınacak sürücüler", "Drives to index"),
     ("Ağ sürücüleri (SMB paylaşımları) buradan seçilirse dizine alınır: değişiklikler izlenir ve dizin arada bir yeniden taranır. Bulut klasörleri (OneDrive ve benzeri) de buradan seçilir. Hiçbir sürücü seçilmemişse yerel diskler otomatik dizine alınır.", "Network drives (SMB shares) are indexed when picked here: changes are watched and the index is walked again now and then. Cloud folders (OneDrive and the like) are picked here too. With no drive picked, local drives are indexed automatically."),
