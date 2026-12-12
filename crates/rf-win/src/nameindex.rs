@@ -902,10 +902,9 @@ impl Index {
     /// Which distinct names match `pattern`: a bit per name (see [`Self::search`]).
     fn name_matches(&self, pattern: &str) -> (Vec<u64>, bool) {
         let m = Matcher::new(pattern);
-        let ascii = pattern.trim().to_ascii_lowercase();
-        // (the plain-bytes search is for a plain part of a name only: not a pattern, not a text with `ext:` words)
-        let fast = !ascii.is_empty() && ascii.is_ascii() && !ascii.contains(['*', '?']) && !matches!(m, Matcher::Ext(..));
-        let needle = ascii.as_bytes();
+        // (the plain-bytes search is for a plain ASCII text only, every word of it found as it is written: not a pattern, not
+        // an `ext:` word, nothing outside ASCII)
+        let needles = m.plain_needles();
         let threads = std::thread::available_parallelism().map_or(4, |t| t.get()).clamp(1, 16);
         // each different name once: which ones match (a bit per name)
         let names = self.names.len();
@@ -915,7 +914,7 @@ impl Index {
         let words_per = matched.len().div_ceil(threads).max(1);
         std::thread::scope(|s| {
             for (t, out) in matched.chunks_mut(words_per).enumerate() {
-                let (m, any) = (&m, &any);
+                let (m, needles, any) = (&m, &needles, &any);
                 s.spawn(move || {
                     let lo = t * words_per * 64;
                     for (w, word) in out.iter_mut().enumerate() {
@@ -925,10 +924,12 @@ impl Index {
                                 break;
                             }
                             let name = self.names.get(k as u32);
-                            let hit = if fast && name.is_ascii() {
-                                name.len() >= needle.len() && name.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle))
-                            } else {
-                                m.is_match(std::str::from_utf8(name).unwrap_or(""))
+                            let hit = match needles {
+                                // every word somewhere in the name, in whatever order (an empty text: every name)
+                                Some(ns) if name.is_ascii() => ns.iter().all(|needle| {
+                                    needle.is_empty() || (name.len() >= needle.len() && name.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle)))
+                                }),
+                                _ => m.is_match(std::str::from_utf8(name).unwrap_or("")),
                             };
                             if hit {
                                 *word |= 1 << b;

@@ -76,10 +76,20 @@ fn fold(s: &str) -> Vec<char> {
 
 pub(crate) enum Matcher {
     All,
-    Substr(Vec<char>),
-    Glob(Vec<char>),
+    /// Everything's reading of a text: every word of it is somewhere in the name, in any order ("deor tpl" finds
+    /// "2023 5 22 deor作业.tpl"). A part in double quotes is one word, spaces and all; a word with `*` or `?` is a pattern of
+    /// its own.
+    Terms(Vec<Term>),
     /// `ext:pdf` words in the text: the extension is one of those, and the name matches what the other words ask.
     Ext(Box<Matcher>, rf_core::namefilter::NameFilter),
+}
+
+/// One word of a search text.
+pub(crate) enum Term {
+    /// A run of folded characters somewhere in the folded name.
+    Substr(Vec<char>),
+    /// `*` any run of them, `?` one, over the whole folded name.
+    Glob(Vec<char>),
 }
 
 impl Matcher {
@@ -88,27 +98,79 @@ impl Matcher {
             let f = rf_core::namefilter::parse(pattern);
             return Matcher::Ext(Box::new(Matcher::new(&f.name)), f);
         }
-        let p = fold(pattern.trim());
-        if p.is_empty() {
+        let terms: Vec<Term> = words(pattern)
+            .into_iter()
+            .map(|w| {
+                let p = fold(&w);
+                if p.iter().any(|&c| c == '*' || c == '?') {
+                    Term::Glob(p)
+                } else {
+                    Term::Substr(p)
+                }
+            })
+            .filter(|t| !matches!(t, Term::Substr(p) if p.is_empty()))
+            .collect();
+        if terms.is_empty() {
             Matcher::All
-        } else if p.iter().any(|&c| c == '*' || c == '?') {
-            Matcher::Glob(p)
         } else {
-            Matcher::Substr(p)
+            Matcher::Terms(terms)
+        }
+    }
+
+    /// The words of a plain ASCII text as bytes, each to be found somewhere in the name (case-insensitively); `None` when the
+    /// text is not plain — a pattern, a letter outside ASCII, an `ext:` word — and the general [`Self::is_match`] must decide.
+    /// Empty: every name matches (an empty text).
+    pub(crate) fn plain_needles(&self) -> Option<Vec<Vec<u8>>> {
+        match self {
+            Matcher::All => Some(Vec::new()),
+            // (a quoted word may hold a space: it is still a plain run of ASCII)
+            Matcher::Terms(ts) => ts
+                .iter()
+                .map(|t| match t {
+                    Term::Substr(p) if p.iter().all(char::is_ascii) => Some(p.iter().map(|&c| c as u8).collect()),
+                    _ => None,
+                })
+                .collect(),
+            Matcher::Ext(..) => None,
         }
     }
 
     pub(crate) fn is_match(&self, name: &str) -> bool {
         match self {
             Matcher::All => true,
-            Matcher::Substr(p) => {
+            Matcher::Terms(ts) => {
                 let n = fold(name);
-                n.len() >= p.len() && n.windows(p.len()).any(|w| w == p.as_slice())
+                ts.iter().all(|t| match t {
+                    Term::Substr(p) => n.len() >= p.len() && n.windows(p.len()).any(|w| w == p.as_slice()),
+                    Term::Glob(p) => glob_match(p, &n),
+                })
             }
-            Matcher::Glob(p) => glob_match(p, &fold(name)),
             Matcher::Ext(m, f) => f.ext_ok(name) && m.is_match(name),
         }
     }
+}
+
+/// The words of a search text as Everything reads them: split on spaces, and a part in double quotes kept as one word (spaces
+/// and all). An unclosed quote runs to the end, as there.
+fn words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in text.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }
 
 /// `*` = any run (including empty), `?` = exactly one char. Iterative with backtracking.
@@ -404,6 +466,33 @@ mod tests {
         assert_eq!(sizes.iter().sum::<usize>(), 450);
         assert!(sizes.iter().all(|&s| s <= BATCH) && sizes.len() >= 3);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn spaces_are_words_to_find_anywhere_in_any_order() {
+        // Everything's reading: "deor tpl" is "deor" and "tpl", each somewhere in the name, in whatever order
+        assert!(Matcher::new("deor tpl").is_match("2023 5 22 deor作业.tpl"));
+        assert!(Matcher::new("tpl   deor").is_match("2023 5 22 deor作业.tpl"));
+        assert!(Matcher::new("2023 tpl").is_match("2023 5 22 deor作业.tpl"));
+        assert!(!Matcher::new("deor pdf").is_match("2023 5 22 deor作业.tpl"), "every word is asked for");
+        // a quoted part is one word, spaces and all
+        assert!(Matcher::new("\"deor作业.tpl\"").is_match("2023 5 22 deor作业.tpl"));
+        assert!(!Matcher::new("\"作业.tpl 2023\"").is_match("2023 5 22 deor作业.tpl"));
+        // a word may be a pattern of its own, beside the plain ones
+        assert!(Matcher::new("2023 *.tpl").is_match("2023 5 22 deor作业.tpl"));
+        assert!(!Matcher::new("2024 *.tpl").is_match("2023 5 22 deor作业.tpl"));
+        // nothing typed: everything
+        assert!(Matcher::new("   ").is_match("anything at all"));
+    }
+
+    #[test]
+    fn plain_words_are_each_a_needle_of_their_own() {
+        assert_eq!(Matcher::new("Rapor  2024").plain_needles(), Some(vec![b"rapor".to_vec(), b"2024".to_vec()]));
+        assert_eq!(Matcher::new("rapor").plain_needles(), Some(vec![b"rapor".to_vec()]));
+        assert_eq!(Matcher::new("").plain_needles(), Some(Vec::new()), "an empty text asks nothing");
+        assert_eq!(Matcher::new("*.pdf").plain_needles(), None, "a pattern: the general match decides");
+        assert_eq!(Matcher::new("şarkı").plain_needles(), Some(vec![b"sarki".to_vec()]), "folded to ASCII: still plain");
+        assert_eq!(Matcher::new("rapor ext:pdf").plain_needles(), None, "an ext: word: the filter decides");
     }
 
     #[test]
