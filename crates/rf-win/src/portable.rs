@@ -3,7 +3,8 @@
 //! WHY (issue 71: "The portable version should save the settings in the same folder as the executable and not inside the system's
 //! AppData/Roaming folder"). Velopack's portable zip is a folder with `Update.exe`, a `.portable` file, and the program in `current\`;
 //! an update replaces `current\` and nothing else. So the data goes into `data\` beside `current\`: it moves with the folder (a USB
-//! stick, another PC) and survives updates.
+//! stick, another PC) and survives updates. A flat copy — the program at the root, `.portable` beside it, no `current\` and no
+//! updater — keeps its `data\` in the same way; that is the simpler layout a portable copy can be unpacked to.
 //!
 //! The first time the folder is made, the files the program had kept in `%APPDATA%\rustyfiles` until now (its settings, layouts,
 //! sessions) are COPIED into it, so a portable copy that ran before keeps what it had. Folders (the file index, the jobs) are not
@@ -17,14 +18,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// The data folder of a portable copy started from `exe`: `<root>\data` when `exe` is in `<root>\current` and `<root>\.portable`
-/// exists (`is_file` says whether a path is a file).
+/// The data folder of a portable copy started from `exe`: `<root>\data` when `exe` is in `<root>\current` or at `<root>` itself and
+/// `<root>\.portable` exists (`is_file` says whether a path is a file).
 pub fn data_dir_for(exe: &Path, is_file: &dyn Fn(&Path) -> bool) -> Option<PathBuf> {
-    let current = exe.parent()?;
-    if !current.file_name()?.to_string_lossy().eq_ignore_ascii_case("current") {
-        return None;
-    }
-    let root = current.parent()?;
+    let here = exe.parent()?;
+    let root = match here.file_name().and_then(|n| n.to_str()) {
+        Some(n) if n.eq_ignore_ascii_case("current") => here.parent()?,
+        _ => here,
+    };
     is_file(&root.join(".portable")).then(|| root.join("data"))
 }
 
@@ -114,12 +115,16 @@ pub fn data_dir() -> Option<PathBuf> {
     .clone()
 }
 
-/// The portable copy's own launcher, `<root>\rustyfiles.exe`: Velopack's stub beside `current\`, which an update leaves where it is.
-/// `None` for an installed copy, or a portable folder without one.
+/// The portable copy's own launcher, `<root>\rustyfiles.exe`: the file beside `current\`, which an update leaves where it is.
+/// `None` for a flat copy (the program itself is at the root), an installed copy, or a portable folder without one.
 pub fn launcher() -> Option<PathBuf> {
     data_dir()?;
     let exe = std::env::current_exe().ok()?;
-    let stub = exe.parent()?.parent()?.join(exe.file_name()?);
+    let dir = exe.parent()?;
+    if !dir.file_name()?.to_string_lossy().eq_ignore_ascii_case("current") {
+        return None;
+    }
+    let stub = dir.parent()?.join(exe.file_name()?);
     stub.is_file().then_some(stub)
 }
 
@@ -163,10 +168,13 @@ mod tests {
     #[test]
     fn only_a_copy_in_a_portable_folder_has_a_data_folder_of_its_own() {
         let marker = |root: &'static str| move |p: &Path| p == Path::new(root).join(".portable");
+        let root = r"E:\Tools\rustyfiles";
         let exe = Path::new(r"E:\Tools\rustyfiles\current\rustyfiles.exe");
-        assert_eq!(data_dir_for(exe, &marker(r"E:\Tools\rustyfiles")), Some(PathBuf::from(r"E:\Tools\rustyfiles\data")));
+        assert_eq!(data_dir_for(exe, &marker(root)), Some(PathBuf::from(r"E:\Tools\rustyfiles\data")));
+        let flat = Path::new(r"E:\Tools\rustyfiles\rustyfiles.exe");
+        assert_eq!(data_dir_for(flat, &marker(root)), Some(PathBuf::from(r"E:\Tools\rustyfiles\data")), "a flat portable copy");
+        assert_eq!(data_dir_for(flat, &|_| false), None, "no .portable marker, no portable data");
         assert_eq!(data_dir_for(exe, &|_| false), None, "an installed copy has no .portable beside current");
-        assert_eq!(data_dir_for(Path::new(r"E:\build\rustyfiles.exe"), &|_| true), None, "a build is not in current");
     }
 
     #[test]
