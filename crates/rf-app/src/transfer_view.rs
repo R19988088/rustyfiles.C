@@ -65,13 +65,11 @@ pub(crate) fn surface(mode: TransferProgress, status_bar_on: bool, picker: bool)
     }
 }
 
-/// Whether a conflict question opens its dialog at once. With a strip or a card the question
-/// is on them, and the dialog (whose backdrop would cover them) opens only from "Seç…". With
-/// the Status Center only there is nothing else to ask on, and with no window at all the
-/// dialog's code answers for itself.
-pub(crate) fn question_in_dialog(mode: TransferProgress, any_window: bool) -> bool {
-    mode == TransferProgress::StatusCenter || !any_window
-}
+// (A name clash no longer asks on the strip alone: the copy stands still until the question is
+// answered, and a status bar is where that question is cut first in a narrow window, or missed
+// altogether while the progress moves on (issue 1524). It opens its dialog from `status_center`
+// now, whichever way the progress setting shows progress; the strip and the cards still answer
+// it, and "Seç…" there opens the very same dialog.)
 
 // ---------------------------------------------------------------------------------------------
 // The ring and the pulse on the Status Center button
@@ -697,7 +695,7 @@ fn running_card(ops: &Entity<Ops>, p: &Palette, v: &OpView, shell: Stateful<Div>
 #[cfg(test)]
 mod tests {
     // (not `use super::*`: the toolkit's glob brings an attribute named `test` that shadows the real one)
-    use super::{RingCache, Surface, bytes_text, question_in_dialog, ring_picture, speed_text, surface};
+    use super::{RingCache, Surface, bytes_text, ring_picture, speed_text, surface};
     use crate::settings::TransferProgress;
     use gpui_kit::rgb;
     use rf_core::{format, transfer as xfer};
@@ -717,17 +715,6 @@ mod tests {
         for m in [StatusBar, FloatingCard, StatusCenter] {
             assert_eq!(surface(m, true, true), Surface::Nothing);
         }
-    }
-
-    #[test]
-    fn a_question_opens_its_dialog_at_once_only_where_nothing_else_can_ask_it() {
-        use TransferProgress::{FloatingCard, StatusBar, StatusCenter};
-        assert!(question_in_dialog(StatusCenter, true));
-        assert!(!question_in_dialog(StatusBar, true), "the strip asks; its dialog would cover it");
-        assert!(!question_in_dialog(FloatingCard, true));
-        // no window at all: the dialog's own code answers the copy
-        assert!(question_in_dialog(StatusBar, false));
-        assert!(question_in_dialog(FloatingCard, false));
     }
 
     #[test]

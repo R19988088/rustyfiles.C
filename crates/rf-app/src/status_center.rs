@@ -778,15 +778,12 @@ pub fn start_with_id(
                 .detach();
             }
             for (list, reply) in asks {
-                cx.update(|cx| {
-                    let mode = cx.global::<crate::settings::Settings>().transfer_progress;
-                    if crate::transfer_view::question_in_dialog(mode, !cx.windows().is_empty()) {
-                        crate::conflict_dialog::show_shared(list, reply, origin, cx);
-                    } else if let Some(w) = origin.or_else(|| cx.active_window()).or_else(|| cx.windows().first().copied()) {
-                        // the question is on the strip or the card (every window's); the app comes forward as the dialog would have brought it
-                        let _ = w.update(cx, |_, window, _| window.activate_window());
-                    }
-                });
+                // (a name clash asks in its dialog, never on the strip or a card alone: the copy
+                // stands still until it is answered, and the strip is cut first in a narrow
+                // window or missed while the progress runs — issue 1524. A second question that
+                // comes meanwhile takes its turn instead of answering this one "cancel" unseen;
+                // see conflict_dialog::show_shared.)
+                let _ = cx.update(|cx| crate::conflict_dialog::show_shared(list, reply, origin, cx));
             }
             if finished {
                 ended = true;

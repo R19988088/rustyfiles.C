@@ -4,6 +4,7 @@
 //! with a choice per item and both versions' size and date. The copy thread waits for it.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::time::SystemTime;
@@ -35,37 +36,94 @@ pub struct ConflictView {
     focus: FocusHandle,
 }
 
-struct Host(Option<(AnyWindowHandle, Entity<ConflictView>, Option<FocusHandle>)>);
+/// The questions that came while another one was on screen, oldest first. Their copies wait in
+/// turn: dropping one here would answer that copy "cancel" without ever showing why.
+#[derive(Default)]
+struct Waiting(VecDeque<(Vec<Conflict>, Rc<RefCell<Option<Reply>>>, Option<AnyWindowHandle>)>);
+
+impl Waiting {
+    /// The next question whose copy still waits for an answer; one answered (from the strip, a
+    /// card, or cancelled) while it waited is skipped. Pure, so the rule is tested.
+    fn next(&mut self) -> Option<(Vec<Conflict>, Rc<RefCell<Option<Reply>>>, Option<AnyWindowHandle>)> {
+        while let Some((list, reply, window)) = self.0.pop_front() {
+            if reply.borrow().is_some() {
+                return Some((list, reply, window));
+            }
+        }
+        None
+    }
+}
+
+/// The dialog on screen, and the questions waiting for it.
+#[derive(Default)]
+struct Host {
+    shown: Option<(AnyWindowHandle, Entity<ConflictView>, Option<FocusHandle>)>,
+    waiting: Waiting,
+}
 impl Global for Host {}
 
 /// Shows the dialog in `window` (or the active window, or any). No window: both are kept. The
 /// reply can be answered by something else too (the strip or card of the Status Center):
 /// whoever takes it first answers, and the other finds it gone.
+///
+/// One question at a time: a second one waits here and opens when the one on screen is answered
+/// (its copy waits a moment longer rather than being answered "cancel" behind the user's back).
 pub fn show_shared(list: Vec<Conflict>, reply: Rc<RefCell<Option<Reply>>>, window: Option<AnyWindowHandle>, cx: &mut App) {
-    let target = window.or_else(|| cx.active_window()).or_else(|| cx.windows().first().copied());
-    let Some(target) = target else {
+    // (a window that has gone took its dialog with it: a stale entry must not hold the queue up)
+    let shown_in = cx.try_global::<Host>().and_then(|h| h.shown.as_ref()).map(|(handle, _, _)| *handle);
+    if let Some(handle) = shown_in
+        && cx.windows().contains(&handle)
+    {
+        cx.default_global::<Host>().waiting.0.push_back((list, reply, window));
+        return;
+    }
+    cx.default_global::<Host>().shown = None;
+    show_now(list, reply, window, cx);
+}
+
+/// Opens the dialog at once, the queue being empty. The window it was asked from, else the
+/// active one, else any: a window that has gone meanwhile (closed while the copy ran) must not
+/// take the question — and the copy — with it.
+fn show_now(list: Vec<Conflict>, reply: Rc<RefCell<Option<Reply>>>, window: Option<AnyWindowHandle>, cx: &mut App) {
+    let mut targets: Vec<AnyWindowHandle> = Vec::new();
+    for w in [window, cx.active_window(), cx.windows().first().copied()].into_iter().flatten() {
+        if !targets.contains(&w) {
+            targets.push(w);
+        }
+    }
+    if targets.is_empty() {
+        // no window at all: both are kept
         if let Some(r) = reply.borrow_mut().take() {
             let _ = r.send(Some(vec![Resolve::KeepBoth; list.len()]));
         }
         return;
-    };
-    let r2 = reply.clone();
-    let shown = target.update(cx, move |_, window, cx| {
-        // one at a time: an older question still open is answered "cancel"
-        if let Some(Some((_, old, _))) = cx.try_global::<Host>().map(|h| h.0.clone()) {
-            old.update(cx, |v, _| v.send(None));
+    }
+    for target in targets {
+        let (list, r2) = (list.clone(), reply.clone());
+        let shown = target.update(cx, move |_, window, cx| {
+            let restore = window.focused(cx);
+            let n = list.len();
+            let view = cx.new(|cx| ConflictView { list, choice: vec![Resolve::KeepBoth; n], each: false, hl: 0, reply: r2, focus: cx.focus_handle() });
+            window.focus(&view.read(cx).focus.clone(), cx);
+            window.activate_window();
+            cx.default_global::<Host>().shown = Some((window.window_handle(), view, restore));
+            window.refresh();
+        });
+        if shown.is_ok() {
+            return;
         }
-        let restore = window.focused(cx);
-        let n = list.len();
-        let view = cx.new(|cx| ConflictView { list, choice: vec![Resolve::KeepBoth; n], each: false, hl: 0, reply: r2, focus: cx.focus_handle() });
-        window.focus(&view.read(cx).focus.clone(), cx);
-        window.activate_window();
-        cx.set_global(Host(Some((window.window_handle(), view, restore))));
-        window.refresh();
-    });
-    // the window is gone: the copy takes "no reply" as "cancel"
-    if shown.is_err() {
-        drop(reply.borrow_mut().take());
+    }
+    // every window is gone: the copy takes "no reply" as "cancel"
+    drop(reply.borrow_mut().take());
+}
+
+/// The next question waiting for the dialog, if its copy still waits for an answer.
+fn show_next(cx: &mut App) {
+    if cx.try_global::<Host>().and_then(|h| h.shown.as_ref()).is_some() {
+        return;
+    }
+    if let Some((list, reply, window)) = cx.default_global::<Host>().waiting.next() {
+        show_now(list, reply, window, cx);
     }
 }
 
@@ -73,27 +131,30 @@ pub fn show_shared(list: Vec<Conflict>, reply: Rc<RefCell<Option<Reply>>>, windo
 /// (somebody else answered from the strip or a card). A dialog showing another operation's
 /// question stays: closing it would answer that one "cancel".
 pub fn dismiss_if(reply: &Rc<RefCell<Option<Reply>>>, cx: &mut App) {
-    let Some(Some((handle, view, _))) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
+    let Some((handle, view, _)) = cx.try_global::<Host>().and_then(|h| h.shown.clone()) else { return };
     if !Rc::ptr_eq(&view.read(cx).reply, reply) {
         return;
     }
     if handle.update(cx, |_, window, cx| close(window, cx)).is_err() {
-        cx.set_global(Host(None));
+        cx.default_global::<Host>().shown = None;
+        cx.defer(show_next);
     }
 }
 
 pub fn current(window: &Window, cx: &App) -> Option<Entity<ConflictView>> {
-    let (handle, view, _) = cx.try_global::<Host>()?.0.as_ref()?;
+    let (handle, view, _) = cx.try_global::<Host>()?.shown.as_ref()?;
     (*handle == window.window_handle()).then(|| view.clone())
 }
 
 fn close(window: &mut Window, cx: &mut App) {
-    let Some(Some((_, _, restore))) = cx.try_global::<Host>().map(|h| h.0.clone()) else { return };
-    cx.set_global(Host(None));
+    let Some((_, _, restore)) = cx.default_global::<Host>().shown.take() else { return };
     if let Some(f) = restore {
         window.focus(&f, cx);
     }
     window.refresh();
+    // a question that came meanwhile takes its place (not here: this runs inside the click's
+    // update, and opening the next dialog takes a window of its own)
+    cx.defer(show_next);
 }
 
 fn ms(t: Option<SystemTime>) -> Option<i64> {
@@ -455,5 +516,39 @@ impl Render for ConflictView {
                         el.opacity(t).mt(px(10. * (1. - t)))
                     }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Reply, Resolve, Waiting};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::mpsc::Receiver;
+
+    /// A question's reply: `Some` while its copy still waits for an answer.
+    fn question(still_waiting: bool) -> (Rc<RefCell<Option<Reply>>>, Receiver<Option<Vec<Resolve>>>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        (Rc::new(RefCell::new(still_waiting.then_some(tx))), rx)
+    }
+
+    /// Issue 1524: a name clash holds its copy until it is answered. A question that comes while
+    /// another is on screen must not vanish (nor be answered "cancel" unseen): it waits its turn,
+    /// and one answered meanwhile — from the strip, a card, or a cancel — is the only one skipped.
+    #[test]
+    fn a_question_waits_its_turn_and_an_answered_one_is_skipped() {
+        let mut waiting = Waiting::default();
+        let (answered, _gone) = question(false);
+        let (first, _a) = question(true);
+        let (second, _b) = question(true);
+        waiting.0.push_back((Vec::new(), answered, None));
+        waiting.0.push_back((Vec::new(), first.clone(), None));
+        waiting.0.push_back((Vec::new(), second.clone(), None));
+
+        let next = waiting.next().expect("the oldest one still waiting");
+        assert!(Rc::ptr_eq(&next.1, &first), "the answered one is skipped, the rest keep their order");
+        let next = waiting.next().expect("the one after it");
+        assert!(Rc::ptr_eq(&next.1, &second));
+        assert!(waiting.next().is_none(), "nothing left to ask");
     }
 }
