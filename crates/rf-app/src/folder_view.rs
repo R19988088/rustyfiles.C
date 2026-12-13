@@ -4894,7 +4894,18 @@ impl FolderView {
                 let size = im.size(0);
                 let (iw, ih) = ((size.width.0 as f32).max(1.0), (size.height.0 as f32).max(1.0));
                 let (fw, fh) = if iw >= ih { (visual_px, visual_px * (ih / iw)) } else { (visual_px * (iw / ih), visual_px) };
-                (img(im).w(fw).h(fh).flex_shrink_0().object_fit(ObjectFit::Contain).when(is_thumb, |i| i.rounded(px(4.))).into_any_element(), visual_px, (fw, fh))
+                // A picture laid on the view gets a small shadow under it, as the preview pane's picture has: it reads as a picture
+                // set on the surface, and its edge stays visible where the tile's own fill runs right up to the artwork (hover,
+                // selection) — without it the fill read as a grey border drawn around the picture. A list's 16 px icon is too
+                // small to carry one. No rounded corners here: on a small tile a 4 px radius cut a wedge out of the artwork's
+                // corner, and with the shadow behind it the corner read as a rounded grey card rather than the picture itself.
+                let shot = div()
+                    .w(fw)
+                    .h(fh)
+                    .flex_shrink_0()
+                    .when(is_thumb && style != GridStyle::List, |d| d.shadow(theme::picture_shadow()))
+                    .child(img(im).size_full().object_fit(ObjectFit::Contain).when(is_thumb && style == GridStyle::List, |i| i.rounded(px(4.))));
+                (shot.into_any_element(), visual_px, (fw, fh))
             }
             None => (
                 crate::settings::loading_icon(icons::icon_for(cat), visual_px * 0.6, theme::kind_color(cat, p.dark), e.is_dir()),

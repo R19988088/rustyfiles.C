@@ -94,8 +94,22 @@ impl Preview {
         } else {
             self.hide_host();
             let thumb = self.thumb_or_hold(&dir, &e, PREVIEW_PX, cx);
+            let has_pic = thumb.is_some();
+            // the picture at its own shape with a small shadow, as the pane at the right; the grey plate stays as the empty
+            // state of what has no picture (it read as a border drawn around the artwork)
             let inside: AnyElement = match thumb {
-                Some(im) => img(im).w_full().h_full().object_fit(ObjectFit::Contain).into_any_element(),
+                Some(im) => {
+                    let size = im.size(0);
+                    let (iw, ih) = ((size.width.0 as f32).max(1.), (size.height.0 as f32).max(1.));
+                    let k = (vw / iw).min(vh / ih);
+                    div()
+                        .w(px(iw * k))
+                        .h(px(ih * k))
+                        .flex_shrink_0()
+                        .shadow(theme::picture_shadow())
+                        .child(img(im).size_full().object_fit(ObjectFit::Contain))
+                        .into_any_element()
+                }
                 None => Icon::new(icons::icon_for(cat)).size(px((vh * 0.5).clamp(32., 72.))).text_color(theme::kind_color(cat, p.dark)).into_any_element(),
             };
             div()
@@ -105,9 +119,8 @@ impl Preview {
                 .flex()
                 .items_center()
                 .justify_center()
-                .overflow_hidden()
                 .rounded(theme::RADIUS)
-                .bg(p.hover)
+                .when(!has_pic, |d| d.bg(p.hover))
                 .child(inside)
                 .into_any_element()
         };

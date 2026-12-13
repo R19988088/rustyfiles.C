@@ -412,6 +412,28 @@ pub fn pill_insets(above: bool, below: bool) -> (f32, f32) {
 
 pub const RADIUS: Pixels = px(8.);
 pub const RADIUS_SM: Pixels = px(6.);
+
+/// The shadow under a picture set on a surface (a tile's, the preview pane's): Tailwind's `shadow_md` tightened by 30 %
+/// (4/6 px -> 3/4 px) and a little darker, so the picture's edge reads on white without the shadow turning into a grey
+/// plate around it.
+pub fn picture_shadow() -> Vec<BoxShadow> {
+    vec![
+        BoxShadow {
+            offset: point(px(0.), px(3.)),
+            blur_radius: px(4.),
+            spread_radius: px(-1.),
+            inset: false,
+            color: hsla(0., 0., 0., 0.14),
+        },
+        BoxShadow {
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(3.),
+            spread_radius: px(-1.),
+            inset: false,
+            color: hsla(0., 0., 0., 0.12),
+        },
+    ]
+}
 pub const ROW_H: Pixels = px(30.);
 pub const TITLEBAR_H: Pixels = px(40.);
 

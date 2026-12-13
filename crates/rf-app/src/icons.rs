@@ -206,7 +206,7 @@ pub fn has_sure_thumbnail(e: &Entry) -> bool {
         return false;
     }
     matches!(category(e), Category::Image | Category::Video | Category::Pdf)
-        || matches!(&*e.ext, "docx" | "pptx" | "xlsx" | "psd" | "blend" | "3mf" | "stl" | "glb")
+        || matches!(&*e.ext, "docx" | "pptx" | "xlsx" | "psd" | "blend" | "3mf" | "stl" | "glb" | "sai" | "sai2")
         || rf_win::design::is_design_ext(&e.ext)
 }
 

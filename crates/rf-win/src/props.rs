@@ -51,27 +51,55 @@ fn display(store: &IPropertyStore, key: &PROPERTYKEY) -> Option<String> {
     }
 }
 
+/// The picture's size read from the file itself, for the types Windows has no property handler for: the pane showed the
+/// 分辨率 line for a .png but nothing for the same artwork saved as .psd or .sai2 beside it.
+fn own_dimensions(path: &Path) -> Option<(u32, u32)> {
+    use std::io::Read;
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 32];
+    f.read_exact(&mut head).ok()?;
+    // Photoshop: "8BPS", version, six bytes, then channels, height and width as big-endian u32
+    if head.starts_with(b"8BPS") {
+        let h = u32::from_be_bytes([head[14], head[15], head[16], head[17]]);
+        let w = u32::from_be_bytes([head[18], head[19], head[20], head[21]]);
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    // SAI2: "SAI-CANVAS-TYPE…", four bytes, then width and height as little-endian u32
+    if head.starts_with(b"SAI-CANVAS-TYPE") {
+        let w = u32::from_le_bytes([head[20], head[21], head[22], head[23]]);
+        let h = u32::from_le_bytes([head[24], head[25], head[26], head[27]]);
+        return (w > 0 && h > 0 && w < 1_000_000 && h < 1_000_000).then_some((w, h));
+    }
+    None
+}
+
 /// Returns non-empty properties as (label, value).
 pub fn media_props(path: &Path) -> Vec<(&'static str, String)> {
     ensure_com();
     let w = wide(path);
     // BESTEFFORT: don't force slow handlers to fully parse; never hydrates cloud files by itself
-    let store: IPropertyStore =
-        match unsafe { SHGetPropertyStoreFromParsingName(PCWSTR(w.as_ptr()), None, GPS_BESTEFFORT | GPS_OPENSLOWITEM) } {
-            Ok(s) => s,
-            Err(_) => return Vec::new(),
-        };
+    let store: Option<IPropertyStore> =
+        unsafe { SHGetPropertyStoreFromParsingName(PCWSTR(w.as_ptr()), None, GPS_BESTEFFORT | GPS_OPENSLOWITEM) }.ok();
     let mut out = Vec::new();
-    for (label, key) in wanted() {
-        if key == PKEY_Video_FrameWidth {
-            if let (Some(wd), Some(h)) = (display(&store, &PKEY_Video_FrameWidth), display(&store, &PKEY_Video_FrameHeight)) {
-                out.push((label, format!("{wd} × {h}")));
+    if let Some(store) = &store {
+        for (label, key) in wanted() {
+            if key == PKEY_Video_FrameWidth {
+                if let (Some(wd), Some(h)) = (display(store, &PKEY_Video_FrameWidth), display(store, &PKEY_Video_FrameHeight)) {
+                    out.push((label, format!("{wd} × {h}")));
+                }
+                continue;
             }
-            continue;
+            if let Some(v) = display(store, &key) {
+                out.push((label, v));
+            }
         }
-        if let Some(v) = display(&store, &key) {
-            out.push((label, v));
-        }
+    }
+    // The same line the .png's shell properties give, when the file's type gives none (SAI2 has no property handler, and the
+    // store may not even open for it) — the pane showed no 分辨率 line for the same artwork saved as .psd or .sai2.
+    if !out.iter().any(|(l, _)| *l == "Çözünürlük" || *l == "Boyutlar")
+        && let Some((w, h)) = own_dimensions(path)
+    {
+        out.insert(0, ("Çözünürlük", format!("{w} × {h}")));
     }
     out
 }

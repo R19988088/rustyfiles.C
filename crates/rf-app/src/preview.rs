@@ -70,6 +70,9 @@ pub struct Preview {
     large: bool,
     /// Quick Look: size of the visual box (measured while painting).
     ql_box: std::cell::Cell<(f32, f32)>,
+    /// The pane's picture box: its size (measured while painting), so the picture is drawn at its own shape with a small shadow
+    /// instead of filling the box with a grey plate (`ObjectFit::Contain` left the box's fill at its sides).
+    pane_box: std::cell::Cell<(f32, f32)>,
     /// Archive top level / shortcut target for the current target.
     extra: Option<(PathBuf, Extra)>,
     _extra_task: Option<Task<()>>,
@@ -150,7 +153,9 @@ fn is_markdown(e: &Entry) -> bool {
 
 /// Types whose properties hold more than the file system knows (a length, a resolution, an author).
 fn is_rich(e: &Entry) -> bool {
+    // a paint file too: SAI2's properties are read from its own header (the pane had no resolution line for it)
     matches!(icons::category(e), Category::Image | Category::Video | Category::Audio | Category::Pdf | Category::Document | Category::Spreadsheet)
+        || matches!(&*e.ext, "sai" | "sai2" | "psd" | "psb")
 }
 
 fn is_text_like(e: &Entry) -> bool {
@@ -176,6 +181,7 @@ impl Preview {
             occluded: false,
             large: false,
             ql_box: Default::default(),
+            pane_box: Default::default(),
             extra: None,
             _extra_task: None,
             player: None,
@@ -209,7 +215,17 @@ impl Preview {
             self.trace.asked(size, true, self.last_thumb.is_some());
         }
         // (the pane's picture is what the user waits for: it is not made behind the list's own tiles)
-        let thumb = if wants { self.images.update(cx, |c, cx| c.pane_picture(dir, e, size, cx)) } else { None };
+        let thumb = if wants {
+            self.images
+                .update(cx, |c, cx| c.pane_picture(dir, e, size, cx))
+                .or_else(|| {
+                    // Some providers (SAI2's own, e.g.) draw their picture only at the shell's small sizes: the pane then shows
+                    // what the grid's tile already has, at 256 px, instead of an empty box.
+                    self.images.update(cx, |c, cx| c.thumbnail(dir, e, 256, cx))
+                })
+        } else {
+            None
+        };
         match thumb {
             Some(im) => {
                 self.trace.shown();
@@ -696,6 +712,15 @@ impl Preview {
         if rf_win::design::is_design_ext(&ext) && !matches!(ext.as_str(), "ai" | "eps" | "epsf") {
             return false;
         }
+        // A paint file's own picture (SAI, SAI2) is the one we draw: the handler SAI2 installs drew the same artwork at another
+        // size and with no shadow, so switching between it and the PNG beside it moved the pane up and down. The office and 3D
+        // types keep their handlers: those show the page or the model, which our thumbnail does not.
+        if icons::has_sure_thumbnail(e)
+            && !matches!(icons::category(e), Category::Pdf | Category::Document | Category::Spreadsheet)
+            && !matches!(&*ext, "stl" | "glb" | "3mf" | "blend")
+        {
+            return false;
+        }
         match self.handlers.get(&ext) {
             Some(v) => *v,
             None => {
@@ -776,7 +801,9 @@ impl Preview {
             None
         };
         let media = self.media.as_ref().filter(|(mp, _)| mp == path).map_or(&[][..], |(_, list)| list.as_slice());
-        item_property_rows(path, e, folder_size, media)
+        // No type line in the pane (asked for on 2026-12-11): the name and the picture already say what the file is, and the
+        // line took a row from the details under the picture. The hover tip and the list keep it.
+        item_property_rows(path, e, folder_size, media).into_iter().filter(|(k, _)| *k != t!("Tür")).collect()
     }
 
     /// The workspace tells the pane every frame where it sits: Some((w, h)) = at the bottom with that box, None = at the right.
@@ -1101,6 +1128,15 @@ impl Render for Preview {
         let fill = !cx.global::<crate::settings::Settings>().preview_details
             && !self.text.as_ref().is_some_and(|(tp, _)| *tp == path)
             && !self.extra.as_ref().is_some_and(|(xp, _)| *xp == path);
+        // One height for the picture of every file. The box used to take whatever the pane had left over the details under it, so
+        // a file with one more line of properties drew a smaller picture than the one beside it and switching between them moved
+        // the pane up and down; a preview handler's box had its own height besides. It follows the pane's width instead (a portrait
+        // picture a little taller than the pane is wide), so the PNG, the PSD and the SAI2 artwork all sit at the same size.
+        let logic = {
+            let st = cx.global::<crate::settings::Settings>();
+            if st.preview_position.is_right() { st.preview_width } else { st.preview_height.max(st.preview_width) }
+        };
+        let pic_h = (logic * 1.2).clamp(240., 460.);
         let visual_box: AnyElement = if video_on {
             // our player draws the video here (its own window, kept over this box)
             let me = cx.entity().downgrade();
@@ -1127,7 +1163,7 @@ impl Render for Preview {
             let hp = real.unwrap_or_else(|| path.clone());
             div()
                 .w_full()
-                .map(|d| if fill { d.flex_1().min_h(px(232.)) } else { d.h(px(420.)) })
+                .map(|d| if fill { d.flex_1().min_h(px(232.)) } else { d.h(px(pic_h)) })
                 .rounded(theme::RADIUS)
                 .bg(p.hover)
                 .child(
@@ -1157,22 +1193,69 @@ impl Render for Preview {
             } else {
                 None
             };
-            let visual: AnyElement = match (thumb, windows_icon) {
-                (Some(im), _) => img(im).w_full().map(|i| if fill { i.h_full() } else { i.h(px(220.)) }).object_fit(ObjectFit::Contain).into_any_element(),
-                (None, Some(icon)) => img(icon).size(px(128.)).object_fit(ObjectFit::Contain).into_any_element(),
-                (None, None) if preview_win_icons => div().size(px(96.)).flex_shrink_0().into_any_element(),
-                (None, None) => Icon::new(icons::icon_for(cat)).size(px(96.)).flex_shrink_0().text_color(theme::kind_color(cat, p.dark)).into_any_element(),
+            // No grey plate behind a picture: that was the box's own fill, left at the picture's sides by `Contain` (the same
+            // picture's thumbnail in the list had none), and it read as a grey border drawn around the artwork. The picture is
+            // drawn at its own shape with a small shadow instead, and the box stays as the empty state of what has no picture.
+            let plate = |inner: AnyElement| {
+                div()
+                    .w_full()
+                    .map(|d| if fill { d.flex_1().min_h(px(232.)) } else { d.h(px(pic_h)) })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(theme::RADIUS)
+                    .bg(p.hover)
+                    .child(inner)
+                    .into_any_element()
             };
-            div()
-                .w_full()
-                .map(|d| if fill { d.flex_1().min_h(px(232.)) } else { d.h(px(232.)) })
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme::RADIUS)
-                .bg(p.hover)
-                .child(visual)
-                .into_any_element()
+            let visual: AnyElement = match (thumb, windows_icon) {
+                (Some(im), _) => {
+                    // The picture at its own shape, as big as the box allows: GPUI sizes an image by its width alone, which
+                    // overflows a tall picture in a wide box, so the fit is worked out by hand. The box is measured while
+                    // painting (one more frame after a size change), as Quick Look's picture is.
+                    let size = im.size(0);
+                    let (iw, ih) = ((size.width.0 as f32).max(1.), (size.height.0 as f32).max(1.));
+                    let (bw, bh) = self.pane_box.get();
+                    let me = cx.entity().downgrade();
+                    div()
+                        .w_full()
+                        .map(|d| if fill { d.flex_1().min_h(px(232.)) } else { d.h(px(pic_h)) })
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            canvas(
+                                move |bounds, _, cx| {
+                                    let b = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+                                    let _ = me.update(cx, |pv, cx| {
+                                        if pv.pane_box.get() != b {
+                                            pv.pane_box.set(b);
+                                            cx.notify();
+                                        }
+                                    });
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .children((bw > 0. && bh > 0.).then(|| {
+                            let k = (bw / iw).min(bh / ih);
+                            div()
+                                .w(px(iw * k))
+                                .h(px(ih * k))
+                                .flex_shrink_0()
+                                .shadow(theme::picture_shadow())
+                                .child(img(im).size_full().object_fit(ObjectFit::Contain))
+                        }))
+                        .into_any_element()
+                }
+                (None, Some(icon)) => plate(img(icon).size(px(128.)).object_fit(ObjectFit::Contain).into_any_element()),
+                (None, None) if preview_win_icons => plate(div().size(px(96.)).flex_shrink_0().into_any_element()),
+                (None, None) => plate(Icon::new(icons::icon_for(cat)).size(px(96.)).flex_shrink_0().text_color(theme::kind_color(cat, p.dark)).into_any_element()),
+            };
+            visual
         };
         // a text file whose text is shown: no big type icon above it, the text takes the room (issue 800)
         let text_only = !playable && !icons::has_thumbnail(&e) && self.text.as_ref().is_some_and(|(tp, _)| *tp == path);
