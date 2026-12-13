@@ -867,7 +867,9 @@ impl SidebarTree {
         } else {
             None
         };
-        let tag_dot = info.path.parent().and_then(|_| crate::tags::first_color(info.path, cx));
+        // A tagged folder takes its tag's colour as the colour of its icon; a picture (Windows' own icon, a theme's) cannot be tinted
+        // and keeps the dot in its corner instead.
+        let tag_color = info.path.parent().and_then(|_| crate::tags::first_color(info.path, cx));
         // Windows' own pictures for the roots: the Explorer look's, or the other look's with its switch on (issue 1211)
         let windows_icons = {
             let s = cx.global::<crate::settings::Settings>();
@@ -882,6 +884,7 @@ impl SidebarTree {
         })
         .flatten();
         let windows_home = windows_icons && root == Some(RootKind::Profile);
+        let pictured = folder_picture.is_some() || root_drive_icon.is_some();
         let icon_color = match root {
             Some(RootKind::Profile) => p.accent,
             Some(_) => p.text_secondary,
@@ -968,10 +971,10 @@ impl SidebarTree {
                         None if windows_home => crate::icons::windows_home_icon(px(16.)),
                         None => Icon::new(Self::row_icon(root, expanded))
                             .size(px(16.))
-                            .text_color(icon_color)
+                            .text_color(tag_color.unwrap_or(icon_color))
                             .into_any_element(),
                     })
-                    .when_some(tag_dot, |d, c| d.child(crate::tags::corner_dot(c, p.card_bg))),
+                    .when_some(tag_color.filter(|_| pictured), |d, c| d.child(crate::tags::corner_dot(c, p.card_bg))),
             )
             .child(
                 div()

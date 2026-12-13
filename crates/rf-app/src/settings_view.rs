@@ -2671,13 +2671,6 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             Some(t!("Sürüklenen yer imi yeni yerini hemen alır, diğerleri kayar (tarayıcı sekmeleri gibi)")),
             sw("bookmarks-live", p, s.bookmarks_live_drag, |s, v| s.bookmarks_live_drag = v),
         )),
-        (ag(AppearanceGroup::Tabs), card(
-            p,
-            L::SquareTerminal,
-            t!("Sekmelerde terminal düğmesi"),
-            Some(t!("Her klasör sekmesinde, o klasörde bir terminal açan düğme.")),
-            sw("tab-terminal", p, s.tab_terminal_button, |s, v| s.tab_terminal_button = v),
-        )),
         (ag(AppearanceGroup::Window), card(
             p,
             L::Activity,

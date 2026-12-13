@@ -265,8 +265,6 @@ pub struct Workspace {
     side_tree: sidebar_tree::Holder,
     /// The libraries opened in the sidebar to their folders (Discussion 710), by their `.library-ms` file.
     open_libraries: std::collections::HashSet<PathBuf>,
-    /// The user folder categories opened to the folders dropped on them (`Settings::category_folders`), by known folder.
-    open_categories: std::collections::HashSet<rf_win::KnownFolder>,
     /// This window answers another app's Open/Save dialog (see `picker`).
     picker: Option<std::rc::Rc<crate::picker::PickSession>>,
     /// Counts the dialog's size changes: only the last one is kept (`set_picker`).
@@ -1361,7 +1359,6 @@ impl Workspace {
             bookmarks_fit: None,
             side_tree: Default::default(),
             open_libraries: Default::default(),
-            open_categories: Default::default(),
             picker: None,
             picker_size_gen: 0,
             viewport_w: 1300.,
@@ -2160,36 +2157,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Asks for a name for tab `ix`. The name shows in the tab instead of the folder's name (an empty one gives the folder's name back).
-    fn rename_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.tabs.get(ix) else { return };
-        let folder = tab.view().read(cx).title(cx);
-        let left = tab.left.clone();
-        let current = tab.name.clone().unwrap_or_default();
-        let me = cx.entity().downgrade();
-        crate::prompt::show(
-            t!("Yeniden adlandır"),
-            None,
-            Some((current, folder)),
-            vec![
-                crate::prompt::Button::new(t!("Kaydet"), crate::prompt::Kind::Primary, move |text, _, cx| {
-                    let name = text.unwrap_or_default().trim().to_string();
-                    // (looked up again: the tabs may have moved while the box was open)
-                    let _ = me.update(cx, |ws, cx| {
-                        if let Some(t) = ws.tabs.iter_mut().find(|t| t.left == left) {
-                            t.name = (!name.is_empty()).then_some(name);
-                        }
-                        cx.notify();
-                    });
-                    Ok(())
-                }),
-                crate::prompt::Button::cancel(),
-            ],
-            window,
-            cx,
-        );
-    }
-
     /// Asks for a name and saves this window's tabs under it (`settings::NamedSession`). The name offered is always the first
     /// "Oturum N" not taken, and a name that is taken - the window's own session's too - is replaced only after a second press of
     /// Kaydet, which the question asks for (issue 742: "Oturum 1" was offered again and the saved one replaced without a word. Twice
@@ -2260,7 +2227,6 @@ impl Workspace {
             } else {
                 Item::action(t!("Sabitle"), MenuIcon::Lucide(L::Pin), act(|ws, ix, _, cx| ws.set_tab_pinned(ix, true, cx)))
             },
-            Item::action(t!("Yeniden adlandır"), MenuIcon::Lucide(L::Pencil), act(|ws, ix, w, cx| ws.rename_tab(ix, w, cx))),
             Item::Separator,
             Item::action(t!("Diğer sekmeleri kapat"), MenuIcon::None, act(|ws, ix, w, cx| {
                 ws.active = ix;
@@ -3003,12 +2969,30 @@ impl Workspace {
                 l => l.path().map(Path::to_path_buf).unwrap_or_default(),
             }
         };
+        self.run_search_in(root, q, window, cx);
+    }
+
+    /// [`run_search`] with the folder to search given: the active tab goes to `q` under `root` (empty: every indexed drive) and the
+    /// keyboard comes back to the list.
+    fn run_search_in(&mut self, root: PathBuf, q: String, window: &mut Window, cx: &mut Context<Self>) {
         if q.is_empty() {
             return;
         }
         crate::settings::update(cx, |s| remember_search(&mut s.search_history, &q));
         self.active_tab().clone().update(cx, |v, cx| v.navigate(Location::Search { root, query: q }, cx));
         self.focus_active(window, cx);
+    }
+
+    /// The address field's fallback (setting `address_search`): the text names no place, so `q` is searched for in `root` (empty:
+    /// every indexed drive), on the tab that asked for it.
+    fn search_from_address(&mut self, q: String, root: PathBuf, tab: Entity<FolderView>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs.get(self.active).is_some_and(|t| t.view() == &tab) {
+            self.run_search_in(root, q, window, cx);
+        } else {
+            // the user switched tabs in the meantime: the answer belongs to the tab that asked
+            crate::settings::update(cx, |s| remember_search(&mut s.search_history, &q));
+            tab.update(cx, |v, cx| v.navigate(Location::Search { root, query: q }, cx));
+        }
     }
 
     /// Under the empty search box: the searches run before (a click runs one again).
@@ -3187,8 +3171,6 @@ impl Workspace {
         // Settings > Appearance > "Tabs as wide as their names" (issue 119): each tab its measured name plus its icon and buttons, within
         // the same limits; the buttons are in that width, so they always show
         let fit_names = cx.global::<crate::settings::Settings>().tabs_fit_names;
-        // Settings > Appearance > "Terminal button on tabs" (issue 119: off, nothing is in the way of a click on a narrow tab)
-        let tab_terminal = cx.global::<crate::settings::Settings>().tab_terminal_button;
         // Settings > Appearance > "The folder's path on tabs" (issue 162: "show whatever number of characters it can on the tab")
         let tab_path = cx.global::<crate::settings::Settings>().tab_shows_path;
         // Settings > Appearance > "Dual pane: both panes' folders on the tab" (issue 915)
@@ -3224,7 +3206,6 @@ impl Workspace {
                 None
             };
             let windows_home_tab = windows_theme && matches!(&location, Location::Home);
-            let term_dir = tab_terminal.then(|| tab_terminal_dir(&location)).flatten().filter(|_| !pinned);
             let path_title: Option<SharedString> = tab_dir.as_ref().filter(|_| tab_path && custom.is_none()).map(|d| d.display().to_string().into());
             // A dual-pane tab shows both panes' folders, left pane first ("ebooks | Children of Time"), instead of only the focused
             // pane's (issue 915). With "the folder's path on tabs" on, both panes' paths are shown, cut at the end.
@@ -3250,7 +3231,7 @@ impl Workspace {
                     None => shown.to_string(),
                 };
                 let name = window.text_system().layout_line(measured.as_str(), name_px, &[name_style.to_run(measured.len())], None).width;
-                (f32::from(name) + TAB_CHROME_W + if term_dir.is_some() { TAB_TERMINAL_W } else { 0. }).clamp(TAB_MIN_W, TAB_MAX_W)
+                (f32::from(name) + TAB_CHROME_W).clamp(TAB_MIN_W, TAB_MAX_W)
             } else {
                 tab_w
             };
@@ -3353,37 +3334,6 @@ impl Workspace {
                     // (a pinned tab shows no name, so its tooltip is the name, and the folder when the name is not the folder's)
                     .when_some(tab_tip.filter(|_| !popups_open), |d, tip| {
                         d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-                    })
-                    .when_some(term_dir, |d, dir| {
-                        d.child(
-                            div()
-                                .id(("tab-term", i))
-                                .size(px(22.))
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(theme::RADIUS_SM)
-                                .text_color(if active { p.text_secondary } else { p.text_tertiary })
-                                .when(!active, |d| d.invisible())
-                                .when(!roomy, |d| d.hidden())
-                                .group_hover("tab", |s| s.visible())
-                                .hover(|s| s.bg(p.pressed).text_color(p.text))
-                                .when(!popups_open, |d| {
-                                    d.tooltip(|w, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(t!("Terminalde aç")).build(w, cx)
-                                    })
-                                })
-                                .child(Icon::new(L::SquareTerminal).size(px(12.)))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |_this, _, _, cx| {
-                                    let dir = dir.clone();
-                                    cx.background_spawn(async move {
-                                        let _ = rf_win::shell::open_terminal(&dir);
-                                    })
-                                    .detach();
-                                })),
-                        )
                     })
                     .when(close_buttons && !pinned, |d| d.child(
                         div()
@@ -3689,18 +3639,6 @@ impl Workspace {
         places::category_places(k, cx.global::<crate::settings::Settings>())
     }
 
-    /// Whether the row goes to its Windows folder on a click (no folders were added to it) or opens to them.
-    fn category_opens(&self, k: rf_win::KnownFolder, cx: &App) -> bool {
-        !self.category_places(k, cx).is_empty()
-    }
-
-    fn toggle_category(&mut self, k: rf_win::KnownFolder, cx: &mut Context<Self>) {
-        if !self.open_categories.remove(&k) {
-            self.open_categories.insert(k);
-        }
-        cx.notify();
-    }
-
     /// Whether a drop on a category row adds its folders to the category: only folders are taken that way; anything else goes into
     /// the Windows folder, as before.
     fn category_takes_drop(&self, paths: &ExternalPaths) -> bool {
@@ -3708,13 +3646,12 @@ impl Workspace {
         !items.is_empty() && items.iter().all(|p| !rf_win::ftp::is_ftp(p) && p.is_dir())
     }
 
-    /// Folders dropped on a category row join it as its other places; the category opens so that they are seen at once.
+    /// Folders dropped on a category row join it as its other places; its entries are always visible.
     fn category_dropped(&mut self, k: rf_win::KnownFolder, paths: &ExternalPaths, cx: &mut Context<Self>) {
         self.sidebar_ext_drag = false;
         for dir in paths.paths().iter().filter(|p| p.is_dir()) {
             places::add_category_place(cx, k, dir.clone());
         }
-        self.open_categories.insert(k);
         cx.notify();
     }
 
@@ -3861,7 +3798,7 @@ impl Workspace {
     }
 
     /// Right-click on a sidebar folder/drive: the Explorer menu (eject, properties, format…)
-    /// plus open in new tab/window and pin/unpin.
+    /// plus open in new tab/window.
     fn sidebar_menu(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let shift = unsafe {
             windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT.0 as i32) < 0
@@ -3899,7 +3836,6 @@ impl Workspace {
             return;
         }
         let me = cx.entity().downgrade();
-        let is_pinned = self.current_pins(cx).contains(&path);
         let root = path.parent().is_none();
         let with = |f: fn(&mut Workspace, PathBuf, &mut Window, &mut Context<Workspace>)| {
             let (me, path) = (me.clone(), path.clone());
@@ -3925,19 +3861,10 @@ impl Workspace {
                     crate::open_main_window_in_front_at(Some(Location::Path(p)), Some(WindowBounds::Windowed(b)), cx);
                 });
             })),
-            Item::Separator,
-            if is_pinned {
-                Item::action(t!("Kenar çubuğundan kaldır"), MenuIcon::Lucide(L::PinOff), with(|ws, p, _, cx| ws.set_pinned(p, false, cx)))
-            } else {
-                Item::action(t!("Kenar çubuğuna sabitle"), MenuIcon::Lucide(L::Pin), with(|ws, p, _, cx| ws.set_pinned(p, true, cx)))
-            },
         ];
-        // a folder of the user's own in the Drives section (issue 408); a drive is there already
+        // a folder of the user's own that is already in the Drives section can change its picture there (issue 408)
         if !root {
             let listed = cx.global::<crate::settings::Settings>().drive_places.contains(&path);
-            let label = if listed { t!("Sürücüler bölümünden kaldır") } else { t!("Sürücüler bölümüne ekle") };
-            items.push(Item::action(label, MenuIcon::Lucide(L::HardDrive), with(|_, p, _, cx| crate::places::toggle_drive_place(p, cx))));
-            // its picture there (issue 408)
             if listed {
                 let now = crate::places::drive_place_icon(&path, cx);
                 let choices: Vec<Item> = crate::places::DRIVE_PLACE_ICONS
@@ -3950,9 +3877,6 @@ impl Workspace {
                     .collect();
                 items.push(Item::sub(t!("Simge"), MenuIcon::Lucide(now.unwrap_or(L::Folder)), choices));
             }
-        }
-        if !root && cx.global::<crate::settings::Settings>().menu.tags && !cx.global::<crate::tags::Tags>().0.defs.is_empty() {
-            items.push(Item::sub(t!("Etiketler"), MenuIcon::Lucide(L::Tag), crate::tags::menu_items(std::slice::from_ref(&path), cx)));
         }
         items.extend([
             Item::action(t!("Yolu kopyala"), MenuIcon::Lucide(L::ClipboardCopy), with(|_, p, _, cx| {
@@ -5297,8 +5221,8 @@ impl Workspace {
     /// instead of the target's: the user folders section gives their "This PC" items. Only there: a pinned folder keeps the picture
     /// of its path, which is the one a user sets in its Properties (the "This PC" item does not show that one).
     ///
-    /// `category`: the user folder this row is, when it is one (a click opens it to `category_folders`; folders dropped on it join
-    /// it). `category_entry`: the category a row is a folder of, and whether that folder can be taken out of it (the Windows folder
+    /// `category`: the user folder this row is, when it is one (its entries are always shown; folders dropped on it join it).
+    /// `category_entry`: the category a row is a folder of, and whether that folder can be taken out of it (the Windows folder
     /// itself cannot) — its right-click menu offers that.
     fn sidebar_item_with_shell_icon(
         &self,
@@ -5386,7 +5310,7 @@ impl Workspace {
         let text_scale = if text_percent == 0 { 1. } else { f32::from(text_percent.clamp(75, 125)) / 100. };
         // (Explorer's measures: its navigation pane's rows 32 px apart; 8 px less in a compact sidebar)
         let row_h = sidebar_row_height(if metrics && !rail { 32. } else if windows_theme || rail { 36. } else { 32. }, compact, medium);
-        let pin_target = if pin_indicator && !rail && windows_theme {
+        let pin_target = if pin_indicator && category.is_none() && !rail && windows_theme {
             target.path().map(Path::to_path_buf)
         } else {
             None
@@ -5450,7 +5374,10 @@ impl Workspace {
         } else {
             None
         };
-        let tag_dot = target3.path().filter(|p| p.parent().is_some()).and_then(|p| crate::tags::first_color(p, cx));
+        // A tagged folder takes its tag's colour as the colour of its icon, the way a tagged folder looks on a Mac; a picture (Windows'
+        // own icon, a theme's) cannot be tinted and keeps the dot in its corner instead.
+        let tag_color = target3.path().filter(|p| p.parent().is_some()).and_then(|p| crate::tags::first_color(p, cx));
+        let pictured = themed.is_some() || shell_icon.is_some();
         h_flex()
             .id(id)
             // (a place the screen reader reads by its name, the open one selected)
@@ -5491,10 +5418,10 @@ impl Workspace {
                         None => match shell_icon {
                             Some(image) => img(image).size(px(icon_px)).into_any_element(),
                             None if windows_home => crate::icons::windows_home_icon(px(icon_px)),
-                            None => Icon::new(icon).size(px(icon_px)).text_color(icon_color).into_any_element(),
+                            None => Icon::new(icon).size(px(icon_px)).text_color(tag_color.unwrap_or(icon_color)).into_any_element(),
                         },
                     })
-                    .when_some(tag_dot, |d, c| d.child(crate::tags::corner_dot(c, p.card_bg)))
+                    .when_some(tag_color.filter(|_| pictured), |d, c| d.child(crate::tags::corner_dot(c, p.card_bg)))
                     .when_some(letter, |d, l| {
                         d.child(
                             div()
@@ -5574,14 +5501,6 @@ impl Workspace {
                 )
             })
             .on_click(cx.listener(move |this, _, window, cx| {
-                // A user folder with folders of its own is a category: a click opens it to them (the Windows folder is its first
-                // entry) instead of going to that folder; with none it is the place it always was.
-                if let Some(k) = category
-                    && this.category_opens(k, cx)
-                {
-                    this.toggle_category(k, cx);
-                    return;
-                }
                 this.navigate(target.clone(), window, cx)
             }))
             .when(recycle_icon_watch, |d| {
@@ -5696,9 +5615,8 @@ impl Workspace {
             })
     }
 
-    /// A user folder's row as a category: the row itself, with a chevron when folders were dropped on it, and the folder rows under it
-    /// while it is open (the Windows folder first, then the added ones). `id_base` and `i` keep its rows' ids apart from the rest of
-    /// the sidebar.
+    /// A user folder's row as a category: its folder rows always stand under it (the Windows folder first, then the added ones).
+    /// `id_base` and `i` keep its rows' ids apart from the rest of the sidebar.
     fn sidebar_category_block(
         &mut self,
         id_base: &'static str,
@@ -5712,8 +5630,8 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> (AnyElement, Vec<AnyElement>) {
         let extras = self.category_places(known, cx);
-        // (on the rail a row is the place itself: no second level, and no state to toggle that cannot be seen)
-        let open = !self.sidebar_rail && !extras.is_empty() && self.open_categories.contains(&known);
+        // (on the rail a row is the place itself: no second level)
+        let open = !self.sidebar_rail && !extras.is_empty();
         let title = crate::i18n::td(&folder.title);
         let row = self.sidebar_item_with_shell_icon(
             (id_base, i * 1000).into(),
@@ -5731,37 +5649,7 @@ impl Workspace {
             (!self.sidebar_rail).then_some(known),
             None,
         );
-        let mut block = div().relative().child(row);
-        if !extras.is_empty() && !self.sidebar_rail {
-            // (in the Windows look the pin button sits at the row's end: the chevron goes before it)
-            let windows = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-            let right = if pin_indicator && windows { 40. } else { 10. };
-            block = block.child(
-                div()
-                    .absolute()
-                    .right(px(right))
-                    .top_0()
-                    .bottom_0()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .id((id_base, i * 1000 + 999))
-                            .size(px(18.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(4.))
-                            .hover(|d| d.bg(p.hover))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.toggle_category(known, cx);
-                            }))
-                            .child(Icon::new(if open { L::ChevronDown } else { L::ChevronRight }).size(px(12.)).text_color(p.text_tertiary)),
-                    ),
-            );
-        }
+        let block = div().relative().child(row);
         let mut children = Vec::new();
         if open {
             let cur = self.active_tab().read(cx).location().clone();
@@ -5833,18 +5721,17 @@ impl Workspace {
                 }
             }),
         ];
+        if cx.global::<crate::settings::Settings>().menu.tags && !cx.global::<crate::tags::Tags>().0.defs.is_empty() {
+            // the tags as a row of colours in this menu, no names and no submenu (the category's folders are tagged by colour)
+            items.push(Item::Swatches(crate::tags::swatches(&path, cx)));
+        }
         if removable {
             items.push(Item::Separator);
             items.push(Item::action(t!("Kategoriden kaldır"), MenuIcon::Lucide(L::FolderX), {
                 let me = me.clone();
                 move |_, cx: &mut App| {
                     places::remove_category_place(cx, known, &path);
-                    let _ = me.update(cx, |ws, cx| {
-                        if places::category_places(known, cx.global::<crate::settings::Settings>()).is_empty() {
-                            ws.open_categories.remove(&known);
-                        }
-                        cx.notify();
-                    });
+                    let _ = me.update(cx, |_, cx| cx.notify());
                 }
             }));
         }
@@ -6008,41 +5895,7 @@ impl Workspace {
         if !rail && explorer_look {
             head = head.child(div().mx_2().mt_2().mb(below_divider).h(px(1.)).flex_shrink_0().bg(section_divider));
         }
-        // Dropping folders on the header pins them at the end of the list (the way in while nothing is pinned yet); between the pins a
-        // line shows where a dropped folder goes (`pin_insert`), so the header no longer turns into a "drop here to pin" row while
-        // files are dragged. (That row first stood under the pins and pushed everything below it down, issue 301; then the header said
-        // it itself.)
-        let pins_folded = folded("pinned");
-        let pin_header = self.sidebar_fold(header(t!("Sabitlenenler")), t!("Sabitlenenler"), "pinned", pins_folded, rail, p, cx);
-        // (folded, there are no pins on screen: a folder dropped on the heading lights it up and is pinned at the end, as with none
-        // pinned, and an open pinned folder is the tree's to show)
-        let pinned = if pins_folded { Vec::new() } else { pinned };
-        let first_pin = pinned.first().map(|f| f.path.clone());
-        let none_pinned = first_pin.is_none();
-        head = head.child(
-            div()
-                .id("sb-pin-header")
-                .flex_shrink_0()
-                .rounded(theme::RADIUS_SM)
-                .child(pin_header)
-                // with pins, a line over the first one says where the folders go; with none, the heading itself lights up
-                .drag_over::<ExternalPaths>(move |s, _, _, _| if none_pinned { s.bg(drop_bg) } else { s })
-                .on_drag_move::<ExternalPaths>(cx.listener(move |this, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
-                    let over = ev.bounds.contains(&ev.event.position) && this.drag_has_dir(ev.drag(cx).paths());
-                    if over {
-                        gpui_windows::dnd_hint::set(gpui_windows::dnd_hint::LINK);
-                    }
-                    let want = if over { first_pin.clone() } else { None };
-                    if this.pin_header_drop != want {
-                        this.pin_header_drop = want;
-                        cx.notify();
-                    }
-                }))
-                .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| match this.pin_header_drop.take() {
-                    Some(first) => this.pin_dropped_at(paths, &first, false, cx),
-                    None => this.pin_dropped(paths, cx),
-                })),
-        );
+        // Pinned places have no section heading and cannot be folded away; between the pins a line shows where a dropped folder goes.
         let accent = p.accent;
         let hd_top = self.hd_installed && cx.global::<crate::settings::Settings>().hd_pinned_top;
         // the open folder is already a selected row of the sidebar (a pinned folder or a drive): the tree draws no second selection
@@ -6057,7 +5910,7 @@ impl Workspace {
             let title = labels[i].clone();
             let drag = PinDrag { ix: i, path: f.path.clone(), title: title.clone().into() };
             let target_path = f.path.clone();
-            // a user folder that is pinned is a category like the one in its own section: its row opens to the folders dropped on it
+            // a user folder that is pinned is a category like the one in its own section: its entries always stand under it
             let known = self.category_of_path(&f.path, cx);
             let (item, children) = match known {
                 Some(k) => self.sidebar_category_block("sb-pin-cat", i, k, &f, active, true, None, p, cx),
@@ -6949,8 +6802,6 @@ const TAB_PINNED_W: f32 = 36.;
 const TAB_MAX_W: f32 = 220.;
 /// A tab's width besides its name: the padding, the icon and its gap, the close button and its gap.
 const TAB_CHROME_W: f32 = 12. + 14. + 8. + 8. + 22. + 4. + 2.;
-/// The terminal button and its gap, on a tab that has one.
-const TAB_TERMINAL_W: f32 = 22. + 8.;
 const SIDEBAR_MIN: f32 = 160.;
 
 /// Where a drag over a pinned place's row (`top`..`bottom`, pointer at `y`) would pin: before it in the top quarter (`false`),

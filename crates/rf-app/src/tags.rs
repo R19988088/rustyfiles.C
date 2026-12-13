@@ -51,20 +51,20 @@ pub fn corner_dot(tag_color: Hsla, ring: Hsla) -> Div {
         .border_color(ring)
 }
 
-/// Submenu items listing all defined tags with their colors to attribute/toggle on `paths`.
-pub fn menu_items(paths: &[PathBuf], cx: &App) -> Vec<crate::fluent_menu::Item> {
-    use crate::fluent_menu::{Item, MenuIcon};
+/// The tags of `path` as a menu's row of colours ([`crate::fluent_menu::Item::Swatches`]): one circle per defined tag, ringed for
+/// the tags the path carries. No names: the row is the colours alone.
+pub fn swatches(path: &std::path::Path, cx: &App) -> Vec<crate::fluent_menu::Swatch> {
     let store = &cx.global::<Tags>().0;
     store
         .defs
         .iter()
-        .map(|d| {
-            let all = !paths.is_empty() && paths.iter().all(|p| store.has(p, d.id));
-            let (paths, id) = (paths.to_vec(), d.id);
-            Item::action(crate::i18n::td(&d.name), MenuIcon::Dot(color(d.color)), move |_, cx| {
-                update(cx, |t| t.toggle(&paths, id));
-            })
-            .checked(all)
+        .map(|d| crate::fluent_menu::Swatch {
+            color: color(d.color),
+            on: store.has(path, d.id),
+            run: {
+                let (paths, id) = (vec![path.to_path_buf()], d.id);
+                std::rc::Rc::new(move |_: &mut Window, cx: &mut App| update(cx, |t| t.toggle(&paths, id)))
+            },
         })
         .collect()
 }

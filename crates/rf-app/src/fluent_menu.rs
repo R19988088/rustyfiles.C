@@ -92,6 +92,18 @@ pub enum Item {
         left: Half,
         right: Half,
     },
+    /// One row of colour circles, picked in place (tags): no names and no submenu. A circle whose tag the target carries is
+    /// ringed. The keyboard skips the row (its circles are the pointer's).
+    Swatches(Vec<Swatch>),
+}
+
+/// One circle of an [`Item::Swatches`] row.
+#[derive(Clone)]
+pub struct Swatch {
+    pub color: Hsla,
+    /// The target carries this tag now: the circle is ringed.
+    pub on: bool,
+    pub run: Run,
 }
 
 /// One half of an [`Item::Pair`].
@@ -143,7 +155,7 @@ impl Item {
     pub fn mnemonic(mut self, key: Option<char>) -> Self {
         match &mut self {
             Item::Action { mnemonic, .. } | Item::Sub { mnemonic, .. } => *mnemonic = key,
-            Item::Separator | Item::Pair { .. } => {}
+            Item::Separator | Item::Pair { .. } | Item::Swatches(_) => {}
         }
         self
     }
@@ -173,7 +185,7 @@ impl Item {
     }
     fn selectable(&self) -> bool {
         match self {
-            Item::Separator => false,
+            Item::Separator | Item::Swatches(_) => false,
             Item::Action { enabled, .. } => *enabled,
             Item::Sub { .. } => true,
             Item::Pair { .. } => true,
@@ -1420,6 +1432,36 @@ impl MenuView {
                     cx,
                 ))
                 .into_any_element(),
+            // Tag colours: no name and no submenu, each circle its own click. A colour the target carries is ringed, so the row
+            // says which tags are on without a tick's column taking a circle's place (issue: the tags were a submenu of names).
+            Item::Swatches(list) => {
+                let swatch = |k: usize, s: &Swatch, cx: &mut Context<Self>| {
+                    let run = s.run.clone();
+                    div()
+                        .id(("mr-swatch", (level * 1000 + ix) * 1000 + k))
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .when(s.on, |d| d.border_2().border_color(s.color))
+                        .hover(|d| d.bg(p.hover))
+                        .on_click(cx.listener(move |_, _, window, cx| run_in_main(run.clone(), window, cx)))
+                        .child(div().size(px(if s.on { 10. } else { 14. })).rounded_full().bg(s.color))
+                };
+                let circles: Vec<AnyElement> = list.iter().enumerate().map(|(k, s)| swatch(k, s, cx).into_any_element()).collect();
+                h_flex()
+                    .id(("mr", level * 1000 + ix))
+                    .h(px(m.row_h))
+                    .flex_shrink_0()
+                    .px(px(if crate::settings::compact_menus() { 8. } else { 12. }))
+                    .gap_1()
+                    .items_center()
+                    .justify_between()
+                    .children(circles)
+                    .into_any_element()
+            }
         }
     }
 }

@@ -1926,12 +1926,12 @@ pub(crate) fn seen_commands() -> Vec<(String, String, CommandOrigin)> {
     SEEN.with(|s| s.borrow().iter().map(|(k, (shown, o))| (k.clone(), shown.clone(), *o)).collect())
 }
 
-/// A row's name, `None` for a separator.
+/// A row's name, `None` for a separator (and for a row of tag colours, which has no name).
 fn item_title(it: &Item) -> Option<String> {
     match it {
         Item::Action { label, .. } | Item::Sub { label, .. } => Some(label.to_string()),
         Item::Pair { right, .. } => Some(right.label.to_string()),
-        Item::Separator => None,
+        Item::Separator | Item::Swatches(_) => None,
     }
 }
 
