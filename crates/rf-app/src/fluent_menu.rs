@@ -1459,6 +1459,14 @@ impl MenuView {
                     .gap_1()
                     .items_center()
                     .justify_between()
+                    // (the row is the pointer's: the highlight of the row above it goes while a circle is aimed at)
+                    .on_hover(cx.listener(|m, on: &bool, _, cx| {
+                        if *on && m.hl.is_some() {
+                            m.hl = None;
+                            m.hover_gen += 1;
+                            cx.notify();
+                        }
+                    }))
                     .children(circles)
                     .into_any_element()
             }
@@ -1935,6 +1943,20 @@ mod tests {
         assert_eq!(level_height(&rows(5, 2), false, &m), 8.0 + 5.0 * 32.0 + 2.0 * 9.0);
         // the quick row of icon buttons sits on top
         assert_eq!(level_height(&rows(1, 0), true, &m), 8.0 + 45.0 + 32.0);
+    }
+
+    #[test]
+    fn a_row_of_tag_colours_is_one_row_and_the_keyboard_steps_over_it() {
+        let m = metrics(false);
+        let row = Item::Swatches(vec![
+            super::Swatch { color: gpui_kit::rgb(0xFF3B30).into(), on: true, run: std::rc::Rc::new(|_, _| {}) },
+            super::Swatch { color: gpui_kit::rgb(0x34C759).into(), on: false, run: std::rc::Rc::new(|_, _| {}) },
+        ]);
+        // a row as high as any other: the colours are circles in it, not rows of their own
+        assert_eq!(level_height(std::slice::from_ref(&row), false, &m), 8.0 + 32.0);
+        // the arrow keys step over it (its circles are the pointer's), and the highlight hides while it is aimed at
+        assert!(!row.selectable());
+        assert_eq!(capsule_target(Some((0, 0)), &[], 0, std::slice::from_ref(&row)), Capsule::Hidden);
     }
 
     #[test]

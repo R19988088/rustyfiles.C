@@ -51,16 +51,19 @@ pub fn corner_dot(tag_color: Hsla, ring: Hsla) -> Div {
         .border_color(ring)
 }
 
-/// The tags of `path` as a menu's row of colours ([`crate::fluent_menu::Item::Swatches`]): one circle per defined tag, ringed for
-/// the tags the path carries. No names: the row is the colours alone.
+/// The tags of `path` as a menu's row of colours ([`crate::fluent_menu::Item::Swatches`]): one circle per defined tag, the one the
+/// path carries ringed. No names: the row is the colours alone. A path's colour is a single choice (`TagStore::toggle`), so a circle
+/// takes the place of the one that was ringed.
 pub fn swatches(path: &std::path::Path, cx: &App) -> Vec<crate::fluent_menu::Swatch> {
     let store = &cx.global::<Tags>().0;
+    // the one tag the path has (a file written by an older copy may carry several: the first is the one it shows)
+    let has = store.tags_of(path).first().copied();
     store
         .defs
         .iter()
         .map(|d| crate::fluent_menu::Swatch {
             color: color(d.color),
-            on: store.has(path, d.id),
+            on: has == Some(d.id),
             run: {
                 let (paths, id) = (vec![path.to_path_buf()], d.id);
                 std::rc::Rc::new(move |_: &mut Window, cx: &mut App| update(cx, |t| t.toggle(&paths, id)))

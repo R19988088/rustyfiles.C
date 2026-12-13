@@ -17,6 +17,8 @@ pub struct TagDef {
 pub struct Tagged {
     /// Original-case path (keys are lower-cased for case-insensitive lookup).
     pub path: PathBuf,
+    /// The tag the path carries: one, a path's colour being a single choice ([`TagStore::toggle`]). The file keeps a list, where
+    /// older copies wrote several.
     pub tags: Vec<u32>,
 }
 
@@ -107,19 +109,21 @@ impl TagStore {
         self.tags_of(p).iter().find_map(|id| self.def(*id)).map(|d| d.color)
     }
 
-    /// Adds `id` to all paths, or removes it from all when every path already has it.
+    /// Sets `id` on all paths, or takes it off all when every path already has it. A path carries one tag: another colour
+    /// replaces the one it had (a folder's colour is one choice, not a set).
     pub fn toggle(&mut self, paths: &[PathBuf], id: u32) {
         let all = !paths.is_empty() && paths.iter().all(|p| self.has(p, id));
         for p in paths {
             let k = key(p);
-            let v = self.items.entry(k.clone()).or_insert_with(|| Tagged { path: p.clone(), tags: Vec::new() });
             if all {
-                v.tags.retain(|t| *t != id);
-            } else if !v.tags.contains(&id) {
-                v.tags.push(id);
-            }
-            if v.tags.is_empty() {
-                self.items.remove(&k);
+                if let Some(v) = self.items.get_mut(&k) {
+                    v.tags.retain(|t| *t != id);
+                    if v.tags.is_empty() {
+                        self.items.remove(&k);
+                    }
+                }
+            } else {
+                self.items.insert(k, Tagged { path: p.clone(), tags: vec![id] });
             }
         }
     }
@@ -197,7 +201,7 @@ mod tests {
         let names = |dir: &str| -> Vec<String> { s.tagged_in(Path::new(dir)).map(|t| t.path.file_name().unwrap().to_string_lossy().into_owned()).collect() };
         assert_eq!(names(r"C:\Work"), ["a.txt", "Z.txt"], "its own items, not a subfolder's and not a folder's whose name only begins the same");
         assert_eq!(names(r"c:\WORK\"), ["a.txt", "Z.txt"], "any letter case, a trailing separator");
-        assert_eq!(s.tagged_in(Path::new(r"C:\Work")).next().unwrap().tags, [1, 3]);
+        assert_eq!(s.tagged_in(Path::new(r"C:\Work")).next().unwrap().tags, [3], "the second colour replaced the first");
         assert_eq!(names(r"C:\Work\Sub"), ["deep.txt"]);
         assert!(names(r"C:\Nothing").is_empty() && names(r"E:\").is_empty());
     }
@@ -232,10 +236,14 @@ mod tests {
         assert_eq!(s.first_color(&folder), Some(0xFFD60A));
         assert_eq!(s.first_color(Path::new(r"c:\work\sub\")), Some(0xFFD60A));
 
+        // a folder's colour is one choice: another colour takes the place of the one it had
         s.toggle(&[folder.clone()], 5);
-        assert_eq!(s.first_color(&folder), Some(0xFFD60A));
-
-        s.toggle(&[folder.clone()], 3);
         assert_eq!(s.first_color(&folder), Some(0x0A84FF));
+        assert_eq!(s.tags_of(&folder), [5]);
+
+        // and the colour it has is taken off, not put on again
+        s.toggle(&[folder.clone()], 5);
+        assert_eq!(s.first_color(&folder), None);
+        assert!(s.items.is_empty(), "a folder with no tag is not kept");
     }
 }
