@@ -1252,8 +1252,9 @@ pub struct Settings {
     pub sidebar_user_folders: bool,
     /// HyperDownload's row stands with the pinned folders, at the top of the sidebar, instead of above the Recycle Bin.
     pub hd_pinned_top: bool,
-    /// HyperDownload and the Recycle Bin stand in the sidebar's list, under the tags, and scroll with it: where they were before
-    /// they moved to the bottom, above Settings (the user, 2026-12-08). Off: at the bottom.
+    /// HyperDownload's row stands in the sidebar's list, under the tags, and scrolls with it, instead of waiting at the bottom of
+    /// the sidebar under a line. Off: at the bottom. (The Recycle Bin and Settings are in the list always now, under the drives and
+    /// the tags: the user, 2026-12-15.)
     pub sidebar_bin_in_list: bool,
     /// A newer version of an installed add-on is installed by itself, once HyperDownload is not downloading anything (the user,
     /// 2026-12-08). Off: the status bar says it is there and one click installs it.

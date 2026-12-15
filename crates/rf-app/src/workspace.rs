@@ -6166,6 +6166,25 @@ impl Workspace {
                 rows.push(self.sidebar_item(("sb-dev", i).into(), L::Usb, p.text_secondary, d.name.clone(), loc, active, false, None, p, cx, &["drive-removable-media"]).into_any_element());
             }
         }
+        // The Recycle Bin stands under the drives, where Explorer has it: in the list, so that it scrolls with the places around it
+        // (it and Settings used to wait at the bottom of the sidebar, out of the list's reach). It keeps its place with the drives'
+        // section folded shut: it is no drive of that section, and a place that goes out of sight with a fold would be lost.
+        // (it can be left out, Settings › Appearance › Sidebar sections: discussion 720)
+        if shown("recycle") {
+            rows.push(self.sidebar_item(
+                "sb-recycle".into(),
+                L::Trash,
+                p.text_secondary,
+                t!("Geri Dönüşüm Kutusu").into(),
+                Location::RecycleBin,
+                cur == Location::RecycleBin,
+                false,
+                None,
+                p,
+                cx,
+                &["user-trash"],
+            ).into_any_element());
+        }
         let cloud = visible_places(self.places.read(cx).cloud.clone(), &cx.global::<crate::settings::Settings>().hidden_places);
         if !cloud.is_empty() && shown("cloud") {
             rows.push(self.sidebar_fold(header(t!("Bulut ve Linux")), t!("Bulut ve Linux"), "cloud", folded("cloud"), rail, p, cx).into_any_element());
@@ -6267,11 +6286,11 @@ impl Workspace {
             ).into_any_element());
         }
         rows.push(div().h_2().when(explorer_look, |d| d.flex_shrink_0()).into_any_element());
-        // HyperDownload and the Recycle Bin: at the bottom, above Settings, where they stay while the list scrolls; or in the list,
-        // under the tags, as before (Settings › Appearance › Sidebar sections)
+        // HyperDownload: under a line at the bottom of the sidebar, where it stays while the list scrolls; or in the list, under the
+        // tags, as before (Settings › Appearance › Sidebar sections)
         let in_list = cx.global::<crate::settings::Settings>().sidebar_bin_in_list;
         let mut bottom: Vec<AnyElement> = Vec::new();
-        // HyperDownload's page, when the add-on is installed (above the Recycle Bin)
+        // HyperDownload's page, when the add-on is installed
         if self.hd_installed && !hd_top {
             let row = self.sidebar_item(
                 "sb-downloads".into(),
@@ -6293,42 +6312,27 @@ impl Workspace {
                 bottom.push(row.into_any_element());
             }
         }
-        // (it can be left out, Settings › Appearance › Sidebar sections: discussion 720)
-        if shown("recycle") {
-            let row = self.sidebar_item(
-            "sb-recycle".into(),
-            L::Trash,
-            p.text_secondary,
-            t!("Geri Dönüşüm Kutusu").into(),
-            Location::RecycleBin,
-            cur == Location::RecycleBin,
-            false,
-            None,
-            p,
-            cx,
-            &["user-trash"],
-            );
-            if in_list {
-                rows.push(row.into_any_element());
-            } else {
-                bottom.push(row.into_any_element());
-            }
-        }
-        let settings = self.sidebar_item(
-            "sb-settings".into(),
-            L::Settings,
-            p.text_secondary,
-            t!("Ayarlar").into(),
-            Location::Settings,
-            cur == Location::Settings,
-            false,
-            None,
-            p,
-            cx,
-            &[],
-        );
-        // Files: Settings stays at the bottom of the sidebar, under a divider (unless it is a button of its own, in the address row)
+        // Settings ends the list, under the tags: it scrolls with the places above it now, where it used to wait under the list
+        // (not while Settings is a button of its own, in the address row: issue 295)
         let settings_on_bar = cx.global::<crate::settings::Settings>().toolbar_extra.iter().any(|k| k == "settings");
+        if !settings_on_bar {
+            rows.push(
+                self.sidebar_item(
+                    "sb-settings".into(),
+                    L::Settings,
+                    p.text_secondary,
+                    t!("Ayarlar").into(),
+                    Location::Settings,
+                    cur == Location::Settings,
+                    false,
+                    None,
+                    p,
+                    cx,
+                    &[],
+                )
+                .into_any_element(),
+            );
+        }
         // The rows are built as they are: the fade at the top of the list is per pixel and comes from the renderer, which
         // multiplies the alpha of what is painted in a band at the list's top edge. Drawing a row see-through as a whole washed
         // whole rows, by row rather than by position (the user: "这个是位置不是左面目录来判断").
@@ -6474,7 +6478,8 @@ impl Workspace {
             )
             // (the Explorer look: the line runs the sidebar's whole width, under the scrollbar's track too; inset, it stopped 8 px short
             // of the track's right edge and left a notch in the corner, issue 229)
-            // HyperDownload and the Recycle Bin at the bottom, under a line, with the same insets as Settings below them
+            // HyperDownload at the bottom, under a line: the one place left outside the list (the Recycle Bin and Settings scroll
+            // with it now, under the drives and the tags)
             .when(!bottom.is_empty(), |d| {
                 d.child(div().when(!explorer_look, |d| d.mx_2()).h(px(1.)).when(explorer_look, |d| d.flex_shrink_0()).bg(p.divider))
                     .child(
@@ -6484,20 +6489,6 @@ impl Workspace {
                             .when(!explorer_look, |d| d.px_2())
                             .py_1()
                             .children(bottom),
-                    )
-            })
-            // (not while Settings is the command bar's button: issue 295)
-            .when(!settings_on_bar, |d| {
-                d.child(div().when(!explorer_look, |d| d.mx_2()).h(px(1.)).when(explorer_look, |d| d.flex_shrink_0()).bg(p.divider))
-                    // (in the Explorer look with the list's own insets, so that its row lines up with the places above it: 8 px in at
-                    // the left, it stood 6 px right of them and ran past their right edge; on the rail, 2 px a side like the list there)
-                    .child(
-                        div()
-                            .when(explorer_look && !rail, |d| d.pl(px(2.)).pr(px(8. + SIDEBAR_BAR_ROOM)))
-                            .when(explorer_look && rail, |d| d.px(px(2.)))
-                            .when(!explorer_look, |d| d.px_2())
-                            .py_1()
-                            .child(settings),
                     )
             })
     }

@@ -3131,7 +3131,7 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                     let on = shown("recycle");
                     move |_, cx| settings::update(cx, |s| show_section(s, "recycle", !on))
                 })),
-                sub(&pp, t!("Geri Dönüşüm Kutusu ve HyperDownload listede"), Some(t!("En altta, Ayarlar'ın üstünde durmak yerine Etiketler'in altında, listeyle birlikte kayar")), switch("sb-bin-in-list", &pp, bin_in_list, move |_, cx| {
+                sub(&pp, t!("HyperDownload listede"), Some(t!("En altta, Ayarlar'ın altında durmak yerine Etiketler'in altında, listeyle birlikte kayar")), switch("sb-bin-in-list", &pp, bin_in_list, move |_, cx| {
                     settings::update(cx, |s| s.sidebar_bin_in_list = !bin_in_list)
                 })),
                 // the folder tree (crate::sidebar_tree)
