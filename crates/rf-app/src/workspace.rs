@@ -4648,9 +4648,9 @@ impl Workspace {
                 "view" => (!windows_theme && on("view")).then(|| {
                     drop("cb-view", L::LayoutGrid, None, "Görünüm", true, look("view"), cx, move |this, _| crate::ctx_menu::BarMenu::View { dual: this.tabs[this.active].right.is_some(), shelf: this.shelf_open }).into_any_element()
                 }),
-                // (the line before it stays with it, wherever it stands)
+                // (the line stands after the button here, between it and the Status Center)
                 "preview" => on("preview").then(|| {
-                    h_flex().items_center().child(sep()).child({
+                    h_flex().items_center().child({
                         div()
                             .id("cb-preview")
                             .role(Role::Button)
@@ -4670,6 +4670,7 @@ impl Workspace {
                                 this.toggle_preview(cx);
                             }))
                     })
+                    .child(sep())
                     .into_any_element()
                 }),
                 _ => None,
