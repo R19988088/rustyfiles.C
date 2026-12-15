@@ -206,5 +206,8 @@ incremental = true
 [patch.crates-io]
 # Velopack with one change: its downloads trust the Windows certificate store (issue 121), see vendor/velopack/VENDORED.md
 velopack = { path = "vendor/velopack" }
-# our fork of GPUI's Windows layer (GPU/CPU hot-swap renderer), see its FORK.md
-gpui-pre-windows = { git = "https://github.com/gelenmedya/gpui-pre-windows", rev = "2db16dabfd5cba5b61da3ee512605d5e7150f6c8" }
+# our fork of GPUI's Windows layer (GPU/CPU hot-swap renderer), see its FORK.md. Vendored: Cargo builds a
+# git source as it stood at its rev and ignores edits in the checkout, so the sidebar's content fade (the
+# renderer's `content_fade` band, 2026-12-14) had to come in as a path. Pull the same files up to
+# github.com/gelenmedya/gpui-pre-windows and this can go back to a rev; see vendor/gpui-pre-windows/VENDORED.md
+gpui-pre-windows = { path = "vendor/gpui-pre-windows" }

@@ -983,7 +983,6 @@ pub(crate) fn item_property_rows(
     folder_size: Option<String>,
     media: &[(&'static str, String)],
 ) -> Vec<(&'static str, String)> {
-    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut rows: Vec<(&'static str, String)> = vec![(t!("Tür"), icons::type_label(e).to_string())];
     if e.is_dir() && !crate::archive_view::is_browsable_path(path) {
         if let Some(size) = folder_size {
@@ -997,8 +996,6 @@ pub(crate) fn item_property_rows(
     }
     rows.push((t!("Değiştirilme"), format::datetime(e.modified_ms)));
     rows.push((t!("Oluşturulma"), format::datetime(e.created_ms)));
-    // zero-width space after each separator: long paths wrap at folder boundaries
-    rows.push((t!("Konum"), dir.to_string_lossy().replace('\\', "\\\u{200B}")));
     let mut flags = Vec::new();
     if e.is_hidden() {
         flags.push(t!("Gizli"));
@@ -1299,7 +1296,7 @@ impl Render for Preview {
         for (k, v) in self.property_rows(&path, &e, cx) {
             props = props.child(prop_row(&p, k, v));
         }
-        let hash_section: Option<AnyElement> = if e.is_dir() {
+        let folder_size_action: Option<AnyElement> = if e.is_dir() {
             // a folder's size on request (discussion 1127): the button until it is asked for
             let asked = self.folder_size.as_ref().is_some_and(|(fp, _)| *fp == path);
             (cx.global::<crate::settings::Settings>().preview_folder_size_on_request && !asked && !crate::archive_view::is_browsable_path(&path)).then(|| {
@@ -1318,28 +1315,14 @@ impl Render for Preview {
                     .into_any_element()
             })
         } else {
-            let path2 = path.clone();
-            Some(
-                div()
-                    .id("hash-btn")
-                    .px_3()
-                    .py_1p5()
-                    .rounded(theme::RADIUS_SM)
-                    .bg(p.hover)
-                    .hover(|s| s.bg(p.pressed))
-                    .cursor_pointer()
-                    .text_sm()
-                    .child(t!("Hash hesapla (MD5, SHA…)"))
-                    // (the hashes open in Properties, on their own page: in the pane they squeezed the preview)
-                    .on_click(cx.listener(move |this, _, _, cx| crate::properties_view::open_hashes(path2.clone(), this.images.clone(), cx)))
-                    .into_any_element(),
-            )
+            // (the hashes live in Properties, on their own page: the pane has no button that opens them)
+            None
         };
         // (the details can be switched off: Settings, "File details in the preview")
         if !cx.global::<crate::settings::Settings>().preview_details {
             return self.with_scrollbar(col.into_any_element());
         }
-        self.with_scrollbar(col.child(div().w_full().h(px(1.)).bg(p.divider)).child(props).children(hash_section).into_any_element())
+        self.with_scrollbar(col.child(div().w_full().h(px(1.)).bg(p.divider)).child(props).children(folder_size_action).into_any_element())
     }
 }
 
@@ -1556,6 +1539,7 @@ mod tests {
     }
 
     use super::{item_property_rows, left_at};
+    use crate::t;
     use rf_core::{Entry, EntryKind};
     use std::path::Path;
 
@@ -1573,10 +1557,10 @@ mod tests {
         let entry = Entry::new("folder", EntryKind::Dir, 0, 0, 0, 0);
         let path = Path::new(r"C:\parent\folder");
         let rows = item_property_rows(path, &entry, None, &[]);
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 3);
 
         let rows = item_property_rows(path, &entry, Some("measured size".into()), &[]);
-        assert_eq!(rows.len(), 5);
+        assert_eq!(rows.len(), 4);
         assert!(rows.iter().any(|(_, value)| value == "measured size"));
     }
 
@@ -1585,7 +1569,8 @@ mod tests {
         let entry = Entry::new("photo.jpg", EntryKind::File, 1024, 0, 0, 0);
         let media = [("Dimensions", "1920 x 1080".to_string())];
         let rows = item_property_rows(Path::new(r"C:\parent\photo.jpg"), &entry, None, &media);
-        assert_eq!(rows.len(), 6);
+        assert_eq!(rows.len(), 5);
+        assert!(!rows.iter().any(|(k, _)| *k == t!("Konum")), "the pane's details no longer name the folder");
         assert!(rows.iter().any(|(_, value)| value == "1920 x 1080"));
     }
 }

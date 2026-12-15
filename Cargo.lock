@@ -3288,7 +3288,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-windows"
 version = "0.3.11"
-source = "git+https://github.com/gelenmedya/gpui-pre-windows?rev=2db16dabfd5cba5b61da3ee512605d5e7150f6c8#2db16dabfd5cba5b61da3ee512605d5e7150f6c8"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -6692,6 +6691,7 @@ dependencies = [
  "velopack",
  "windows 0.62.2",
  "windows-registry 0.6.1",
+ "zip 9.3.0",
  "zstd",
 ]
 

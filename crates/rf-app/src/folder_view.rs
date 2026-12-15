@@ -397,8 +397,6 @@ pub enum FolderEvent {
     OpenInBackgroundTab(Location),
     /// Open a folder in a new tab and switch to it, whatever that setting says.
     OpenInFrontTab(Location),
-    /// Open the workspace's sidebar context menu for a Home drive card.
-    SidebarMenu(PathBuf),
     BulkRename(Vec<PathBuf>),
     AddToShelf(Vec<PathBuf>),
     /// Dual pane: copy/move the items into the other pane's folder.
@@ -1454,6 +1452,10 @@ impl FolderView {
     }
 
     pub fn title(&self, cx: &App) -> String {
+        // Home is the recent page (2026-12-14): its tab, its address and its window title say what it shows.
+        if matches!(self.location(), Location::Home) {
+            return crate::t!("Son kullanılanlar").to_string();
+        }
         if let Location::Tag(id) = self.location() {
             if let Some(d) = cx.global::<crate::tags::Tags>().0.def(*id) {
                 return format!("{} {}", crate::t!("Etiket:"), crate::i18n::td(&d.name));
@@ -1486,7 +1488,7 @@ impl FolderView {
 
     pub fn tab_icon(&self) -> L {
         match self.location() {
-            Location::Home => L::House,
+            Location::Home => L::Clock,
             Location::Settings => L::Settings,
             Location::RecycleBin => L::Trash,
             Location::Search { .. } => L::Search,
@@ -8349,70 +8351,21 @@ impl FolderView {
             .into_any_element()
     }
 
-    /// A click on a folder's tile on Home (Quick Access, a drive, a network place): as a folder in the list (issue 1240, as #440 did for
-    /// the recent files): with "Open items with a single click" at Never, a click selects the tile and a double click opens it.
-    fn home_tile_click(&mut self, path: PathBuf, ev: &ClickEvent, cx: &mut Context<Self>) {
-        let single = !matches!(cx.global::<crate::settings::Settings>().single_click, crate::settings::ClickPref::Never);
-        if !self.picking && !single && ev.click_count() < 2 {
-            self.home_selected = Some(path);
-            cx.notify();
-            return;
-        }
-        self.navigate(Location::Path(path), cx);
-    }
-
     fn render_home(&mut self, p: &Palette, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        // Home is the recent page now (2026-12-14): its categories (Quick access, the drives, the devices, the network places, the
+        // tags) are gone — the sidebar lists all of them — and what it shows is the files used lately, as the sidebar's first row
+        // says. The sections' settings are gone with them.
         let places = self.places.read(cx);
-        let pinned = places.pinned.clone();
-        let drives = places.drives.clone();
-        let windows_file_explorer_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-        let devices = places.devices.clone();
-        let network = places.network.clone();
-        let (hidden, cleared) = {
-            let s = cx.global::<crate::settings::Settings>();
-            (s.home_hidden.clone(), s.recent_cleared_ms)
-        };
-        let shown = |k: &str| !hidden.iter().any(|h| h == k);
-        let recent: Vec<places::Recent> = places.recent.iter().filter(|r| r.used_ms > cleared).cloned().collect();
+        let cleared = cx.global::<crate::settings::Settings>().recent_cleared_ms;
+        // Files, not folders: the user's "the pictures, music and .exe files opened lately, and every document made new" (2026-12-14).
+        // Windows' recent list also holds folders moved through, which belong in the places list, not here.
+        let recent: Vec<places::Recent> = places.recent.iter().filter(|r| r.used_ms > cleared && !r.is_dir).cloned().collect();
         let recent_off = places.recent_off;
-        // every tag with how many items carry it
-        let tags: Vec<(u32, String, u32, usize)> = {
-            let store = &cx.global::<crate::tags::Tags>().0;
-            store.defs.iter().map(|d| (d.id, d.name.clone(), d.color, store.paths_with(d.id).len())).collect()
-        };
-        let home_selected = self.home_selected.clone();
-        // a tile that a click selected (`home_tile_click`)
-        let picked = move |path: &Path| home_selected.as_deref() == Some(path);
-        let card = |id: ElementId| {
-            v_flex()
-                .id(id)
-                .p_3()
-                .gap_2()
-                .min_w_0()
-                .rounded(theme::RADIUS)
-                .bg(p.tile_bg)
-                .border_1()
-                .border_color(p.border)
-                .cursor_pointer()
-                .hover(|s| s.bg(p.tile_hover))
-        };
-        let section = |title: &'static str| div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(title);
         let freedesktop = matches!(crate::settings::icon_theme(), crate::settings::IconThemePref::Freedesktop);
         let pack = crate::settings::icon_theme_pack();
-        // All pack work is queued on the image cache; the first paint uses the Lucide fallback.
-        let pack_icon = |cx: &mut Context<Self>, names: &[&'static str], size: f32| -> Option<Arc<RenderImage>> {
-            if !freedesktop || pack.is_empty() || names.is_empty() {
-                return None;
-            }
-            let px = (size as u32).max(crate::image_cache::ICON_PX);
-            match self.images.update(cx, |c, cx| c.pack_picture_for_names(&pack, names, px, cx)) {
-                crate::image_cache::PackPicture::Ready(im) => Some(im),
-                _ => None,
-            }
-        };
-        // Pinned folders and recent files: a real `desktop.ini` icon (and every .exe/.lnk) keeps the shell's own picture.
+        // Recent files: a real `desktop.ini` icon (and every .exe/.lnk) keeps the shell's own picture.
         // With no pack chosen Home keeps its Lucide icons, as on main.
-        let item_icon = |cx: &mut Context<Self>, path: &std::path::Path, names: &[&'static str], cat: crate::icons::Category, ext: &str, is_dir: bool, size: f32| -> Option<Arc<RenderImage>> {
+        let item_icon = |cx: &mut Context<Self>, path: &std::path::Path, names: &[&'static str], ext: &str, is_dir: bool, size: f32| -> Option<Arc<RenderImage>> {
             if !freedesktop || pack.is_empty() {
                 return None;
             }
@@ -8423,7 +8376,6 @@ impl FolderView {
             let entry = rf_core::Entry::new(&name, kind, 0, 0, 0, if is_dir { 0x10 | 0x1 } else { 0x20 });
             let dir = path.parent().unwrap_or_else(|| std::path::Path::new(""));
             let names: Vec<&'static str> = if own { Vec::new() } else { names.to_vec() };
-            let _ = cat;
             match self.images.update(cx, |c, cx| c.themed_or_native_picture(dir, &entry, &names, px, true, cx)) {
                 crate::image_cache::PackPicture::Ready(im) => Some(im),
                 _ => None,
@@ -8442,232 +8394,10 @@ impl FolderView {
             }
         };
 
-        // equal-width columns: a card alone on the last row is as wide as the others
-        let avail = f32::from(self.content_width) - 48.; // p_6 on both sides
-        let mut pinned_grid = div().grid().grid_cols(tile_cols(avail, 140., 220., 12.)).gap_3();
-        let labels = {
-            let named: Vec<(String, &std::path::Path)> = pinned.iter().map(|f| (crate::i18n::td(&f.title), f.path.as_path())).collect();
-            crate::places::pin_labels(&named)
-        };
-        for (i, f) in pinned.into_iter().enumerate() {
-            let path = f.path.clone();
-            let menu_path = f.path.clone();
-            let shell_icon = if windows_file_explorer_theme {
-                self.images.update(cx, |images, cx| {
-                    images.shell_icon_ui(&path.to_string_lossy(), 28, cx)
-                })
-            } else {
-                None
-            };
-            let mut names = crate::icon_theme::special_folder_names(&f.path).to_vec();
-            names.extend_from_slice(crate::icon_theme::FOLDER_NAMES);
-            let picture = item_icon(cx, &f.path, &names, Category::Folder, "", true, 28.);
-            pinned_grid = pinned_grid.child(
-                card(("pin", i).into())
-                    .child(home_icon(picture.or(shell_icon), f.icon, 28., (!windows_file_explorer_theme).then_some(p.accent)))
-                    .child(div().text_sm().child(labels[i].clone()))
-                    .when(picked(&path), |d| d.bg(p.selection).border_color(p.accent))
-                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.home_tile_click(path.clone(), ev, cx)))
-                    // the sidebar's menu for the folder (Open in a new tab, Remove from the sidebar, …), as the drive tiles have it
-                    // (a Discord report: Quick access items had no right-click menu)
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |_, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            cx.emit(FolderEvent::SidebarMenu(menu_path.clone()));
-                        }),
-                    ),
-            );
-        }
-
-        // (the cards of each group: with the groups off they are all in the first)
-        let split_drives = cx.global::<crate::settings::Settings>().home_split_drives;
-        let mut drive_cards: [Vec<AnyElement>; 3] = Default::default();
-        for (i, d) in drives.into_iter().enumerate() {
-            let slot = if !split_drives {
-                0
-            } else {
-                match d.kind {
-                    rf_win::DriveKind::Removable | rf_win::DriveKind::Optical => 1,
-                    rf_win::DriveKind::Network => 2,
-                    _ => 0,
-                }
-            };
-            let root = d.root.clone();
-            let usage_root = d.root.clone();
-            let shell_icon = if windows_file_explorer_theme {
-                self.images.update(cx, |images, cx| {
-                    images.shell_icon_ui(&root.to_string_lossy(), 28, cx)
-                })
-            } else {
-                None
-            };
-            let frac = d.used_fraction();
-            let bar_color = if frac > 0.9 { p.danger } else { p.accent };
-            let menu_root = root.clone();
-            drive_cards[slot].push(
-                card(("drive", i).into())
-                    .min_w_0()
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(home_icon(pack_icon(cx, places::drive_icon_names(d.kind), 28.).or(shell_icon), places::drive_icon(&d), 28., (!windows_file_explorer_theme).then_some(p.text_secondary)))
-                            .child(
-                                // (min_w_0 and the ellipsis: a long network drive name (a share name with its server) pushed
-                                // the bar and the usage button out of the card)
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_1()
-                                    .child({
-                                        // the whole name on hover, as it is cut short when it does not fit
-                                        let full: SharedString = crate::places::drive_name(&d).into();
-                                        let tip = full.clone();
-                                        div()
-                                            .id(("drive-name", i))
-                                            .text_sm()
-                                            .min_w_0()
-                                            .overflow_hidden()
-                                            .text_ellipsis()
-                                            .whitespace_nowrap()
-                                            .tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx))
-                                            .child(full)
-                                    })
-                                    .child(
-                                        div()
-                                            .h(px(6.))
-                                            .w_full()
-                                            .rounded_full()
-                                            .bg(p.pressed)
-                                            .child(div().h_full().rounded_full().bg(bar_color).w(relative(frac))),
-                                    )
-                                    // free of total, and how full in per cent at the right (a Discord request: the card had room for it)
-                                    .child(
-                                        h_flex()
-                                            .justify_between()
-                                            .gap_2()
-                                            .min_w_0()
-                                            .overflow_hidden()
-                                            .whitespace_nowrap()
-                                            .text_xs()
-                                            .text_color(p.text_secondary)
-                                            .child(div().min_w_0().overflow_hidden().text_ellipsis().child(if d.total > 0 { format!("{} {} / {}", format::size(d.free), t!("boş"), format::size(d.total)) } else { String::new() }))
-                                            .when(d.total > 0, |r| r.child(div().flex_shrink_0().child(format!("{}%", (frac * 100.).round() as u32)))),
-                                    ),
-                            )
-                            // where the space goes, as its own tab (the card itself opens the drive)
-                            .child(
-                                div()
-                                    .id(("drive-usage", i))
-                                    .size(px(28.))
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded(theme::RADIUS_SM)
-                                    .hover(|s| s.bg(p.hover))
-                                    .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new(t!("Disk kullanımını göster")).build(w, cx))
-                                    .on_click(cx.listener(move |_, _, _, cx| {
-                                        cx.stop_propagation();
-                                        cx.emit(FolderEvent::OpenInNewTab(Location::DiskUsage(usage_root.clone())))
-                                    }))
-                                    .child(Icon::new(L::ChartPie).size(px(16.)).text_color(p.text_secondary)),
-                            ),
-                    )
-                    .when(picked(&root), |d| d.bg(p.selection).border_color(p.accent))
-                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.home_tile_click(root.clone(), ev, cx)))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |_, _: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            cx.emit(FolderEvent::SidebarMenu(menu_root.clone()));
-                        }),
-                    )
-                    .into_any_element(),
-            );
-        }
-        let mut drive_sections: Vec<AnyElement> = Vec::new();
-        if shown("drives") {
-            let [local, removable, network_drives] = drive_cards;
-            let groups: [(&str, &'static str, Vec<AnyElement>); 3] = if split_drives {
-                [("drives_local", t!("Yerel diskler"), local), ("drives_removable", t!("Çıkarılabilir sürücüler"), removable), ("drives_network", t!("Ağ sürücüleri"), network_drives)]
-            } else {
-                [("drives", t!("Sürücüler"), local), ("drives_removable", "", removable), ("drives_network", "", network_drives)]
-            };
-            for (key, title, cards) in groups {
-                if cards.is_empty() || !shown(key) {
-                    continue;
-                }
-                drive_sections.push(
-                    v_flex().gap_4().child(section(title)).child(div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3().children(cards)).into_any_element(),
-                );
-            }
-        }
-
-        // phones and cameras (not drives): none connected = no group at all
-        let has_devices = !devices.is_empty();
-        let mut device_grid = div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3();
-        for (i, d) in devices.into_iter().enumerate() {
-            let loc = Location::Shell { parsing: d.parsing.clone(), name: d.name.clone() };
-            device_grid = device_grid.child(
-                card(("device", i).into())
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(home_icon(pack_icon(cx, &["multimedia-player", "drive-removable-media"], 28.), L::Usb, 28., Some(p.text_secondary)))
-                            .child(div().flex_1().min_w_0().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(d.name)),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.navigate(loc.clone(), cx))),
-            );
-        }
-
-        let mut tag_grid = div().grid().grid_cols(tile_cols(avail, 140., 220., 12.)).gap_3();
-        let has_tags = !tags.is_empty() && shown("tags");
-        for (id, name, color, count) in tags {
-            tag_grid = tag_grid.child(
-                card(("home-tag", id as usize).into())
-                    .child(
-                        h_flex()
-                            .gap_2()
-                            .items_center()
-                            .child(div().size(px(10.)).flex_shrink_0().rounded_full().bg(crate::tags::color(color)))
-                            .child(div().flex_1().min_w_0().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::i18n::td(&name))),
-                    )
-                    .child(div().text_xs().text_color(p.text_secondary).child(crate::i18n::items(count)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.navigate(Location::Tag(id), cx))),
-            );
-        }
-
-        let mut network_grid = div().grid().grid_cols(tile_cols(avail, 240., 340., 12.)).gap_3();
-        let has_network = !network.is_empty() && shown("network");
-        for (i, (name, target)) in network.into_iter().enumerate() {
-            let shown_target = target.to_string_lossy().into_owned();
-            network_grid = network_grid.child(
-                card(("home-net", i).into())
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .items_center()
-                            .child(home_icon(pack_icon(cx, &["folder-network", "network-workgroup"], 28.), L::Network, 28., Some(p.text_secondary)))
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(div().text_sm().overflow_hidden().text_ellipsis().whitespace_nowrap().child(crate::rtl::display_text(&name)))
-                                    .child(div().text_xs().text_color(p.text_secondary).overflow_hidden().text_ellipsis().whitespace_nowrap().child(shown_target)),
-                            ),
-                    )
-                    .when(picked(&target), |d| d.bg(p.selection).border_color(p.accent))
-                    .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.home_tile_click(target.clone(), ev, cx))),
-            );
-        }
-
-        let has_recent = !recent.is_empty() && shown("recent");
+        // Recent files stand in one list, with the time each was used: the page has no headings of its own now.
+        let has_recent = !recent.is_empty();
         // an empty list because Windows keeps none: said, with where to switch it on (issue 259)
-        let recent_off_note = recent.is_empty() && recent_off && shown("recent");
-        let has_devices = has_devices && shown("devices");
+        let recent_off_note = recent.is_empty() && recent_off;
         let mut recent_list = v_flex().gap_0p5().max_w(px(900.));
         let recent_times: Vec<String> = if has_recent { recent.iter().map(|r| format::datetime(r.used_ms)).collect() } else { Vec::new() };
         let time_w = if has_recent {
@@ -8703,7 +8433,7 @@ impl FolderView {
             } else {
                 crate::icon_theme::image_names(cat, ext)
             };
-            let picture = item_icon(cx, &r.target, &names, cat, ext, is_dir, 16.);
+            let picture = item_icon(cx, &r.target, &names, ext, is_dir, 16.);
             let use_win = windows_icons.applies(is_dir);
             // Settings › "Windows' icons while pictures load": Windows' own icon for the item's type, as the lists show, instead of ours
             let picture = match (picture, use_win, r.target.parent()) {
@@ -8849,6 +8579,8 @@ impl FolderView {
         )
         .absolute()
         .size_full();
+        // (p_6 on both sides, as the quick setup's own width wants)
+        let avail = f32::from(self.content_width) - 48.;
         div()
             .id("home")
             .size_full()
@@ -8861,22 +8593,20 @@ impl FolderView {
                     .gap_4()
                     // what makes the most of rustyfiles, until closed (suggest.rs)
                     .when(crate::suggest::quick_setup_shown(cx), |d| d.child(crate::suggest::quick_setup(p, avail, cx)).child(div().h_2()))
-                    .when(shown("quick"), |d| d.child(section(t!("Hızlı Erişim"))).child(pinned_grid).child(div().h_2()))
-                    .children(drive_sections)
-                    .when(has_devices, |d| d.child(div().h_2()).child(section(t!("Cihazlar"))).child(device_grid))
-                    .when(has_network, |d| d.child(div().h_2()).child(section(t!("Ağ konumları"))).child(network_grid))
-                    .when(has_tags, |d| d.child(div().h_2()).child(section(t!("Etiketler"))).child(tag_grid))
-                    .when(recent_off_note, |d| {
-                        d.child(div().h_2()).child(section(t!("Son kullanılanlar"))).child(
-                            div().max_w(px(900.)).text_sm().text_color(p.text_secondary).child(t!(
-                                "Windows son açılan öğeleri tutmuyor. Burada görmek için Windows Ayarları › Kişiselleştirme › Başlat'ta \"Son açılan öğeleri Başlat'ta, Atlama Listelerinde ve Dosya Gezgini'nde göster\" seçeneğini açın."
-                            )),
-                        )
-                    })
-                    .when(has_recent, |d| {
-                        d.child(div().h_2())
+                    .child(
+                        h_flex()
+                            .max_w(px(900.))
+                            .justify_between()
+                            .items_center()
                             .child(
-                                h_flex().max_w(px(900.)).justify_between().items_center().child(section(t!("Son kullanılanlar"))).child(
+                                h_flex()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(Icon::new(L::Clock).size(px(18.)).text_color(p.text_secondary))
+                                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(t!("Son kullanılanlar"))),
+                            )
+                            .when(has_recent, |d| {
+                                d.child(
                                     div()
                                         .id("recent-clear")
                                         .px_2()
@@ -8895,10 +8625,20 @@ impl FolderView {
                                             crate::settings::update(cx, |s| s.recent_cleared_ms = now);
                                             cx.notify();
                                         })),
-                                ),
-                            )
-                            .child(recent_list)
-                    }),
+                                )
+                            }),
+                    )
+                    .when(recent_off_note, |d| {
+                        d.child(
+                            div().max_w(px(900.)).text_sm().text_color(p.text_secondary).child(t!(
+                                "Windows son açılan öğeleri tutmuyor. Burada görmek için Windows Ayarları › Kişiselleştirme › Başlat'ta \"Son açılan öğeleri Başlat'ta, Atlama Listelerinde ve Dosya Gezgini'nde göster\" seçeneğini açın."
+                            )),
+                        )
+                    })
+                    .when(!has_recent && !recent_off_note, |d| {
+                        d.child(div().max_w(px(900.)).text_sm().text_color(p.text_secondary).child(t!("Henüz son kullanılan öğe yok")))
+                    })
+                    .child(recent_list)
             )
             .into_any_element()
     }
@@ -8928,7 +8668,8 @@ thread_local! {
 }
 
 /// Columns for a row of equal cards: as many as fit at `min` width, but enough that none is
-/// wider than `max` (all columns share the width evenly).
+/// wider than `max` (all columns share the width evenly). Home has no cards of its own any more; the tests keep the rule.
+#[cfg(test)]
 fn tile_cols(avail: f32, min: f32, max: f32, gap: f32) -> u16 {
     let fit = ((avail + gap) / (min + gap)).floor().max(1.);
     let need = ((avail + gap) / (max + gap)).ceil().max(1.);

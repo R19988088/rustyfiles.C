@@ -1223,16 +1223,14 @@ impl Workspace {
 
     /// Adds the "Klasörler" section to the sidebar column (when the setting is on, the sidebar is not the rail) and the sidebar's own
     /// menu on a right click in it (the sidebar's rows that have a menu of their own keep it).
-    pub(super) fn append_tree(&mut self, col: Stateful<Div>, cur: &Location, shown_elsewhere: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// Puts the folder tree's section among the sidebar's rows, and says whether the sidebar's list takes the right click for its
+    /// own menu: it does while the tree is on (the list is built in `render_sidebar` now, so the handler is hung there).
+    pub(super) fn append_tree(&mut self, rows: &mut Vec<AnyElement>, cur: &Location, shown_elsewhere: bool, rail: bool, p: &Palette, cx: &mut Context<Self>) -> bool {
         if rail {
-            return col;
+            return false;
         }
         // With the setting off the sidebar is exactly as it was: not even a handler is added.
-        let Some(view) = self.side_tree.view.clone().filter(|_| !self.side_tree.in_peek) else { return col };
-        let col = col.on_mouse_down(
-            MouseButton::Right,
-            cx.listener(|this, _: &MouseDownEvent, window, cx| this.sidebar_own_menu(window, cx)),
-        );
+        let Some(view) = self.side_tree.view.clone().filter(|_| !self.side_tree.in_peek) else { return false };
         let folded = self.tree_folded(cx);
         let heading = self.sidebar_fold(
             div().px_2().pt_3().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text_tertiary).child(t!("Klasörler")),
@@ -1246,7 +1244,8 @@ impl Workspace {
         // folded with a click on its heading, as the other sections (issues 351 and 1050), the tree is not drawn and does not follow
         // the open folder: opened again, it catches up at its first frame
         if folded {
-            return col.child(heading);
+            rows.push(heading.into_any_element());
+            return true;
         }
         let path = match cur {
             Location::Path(p) => Some(p.clone()),
@@ -1261,12 +1260,14 @@ impl Workspace {
         view.update(cx, |t, cx| t.sync(path.as_deref(), shown_elsewhere, lens, cx));
         // (room for the sideways bar under the last row, so that the bar never covers a folder)
         let bar = view.read(cx).sideways_state().is_some();
-        col.track_scroll(&self.side_tree.scroll).child(
+        rows.push(
             v_flex()
                 .when(bar, |d| d.pb(px(BAR_H)))
                 .child(heading)
-                .child(view),
-        )
+                .child(view)
+                .into_any_element(),
+        );
+        true
     }
 
     /// The sideways bar: a thin scrollbar at the sidebar's bottom edge, there only while a row is deep enough for the tree to
@@ -1346,7 +1347,7 @@ impl Workspace {
     }
 
     /// Right click on the sidebar's own ground (only while the tree is on): the tree's two switches.
-    fn sidebar_own_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn sidebar_own_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use crate::fluent_menu::{Item, Menu, MenuIcon};
         let s = cx.global::<crate::settings::Settings>();
         let (on, follow) = (s.sidebar_tree, s.sidebar_tree_follow);

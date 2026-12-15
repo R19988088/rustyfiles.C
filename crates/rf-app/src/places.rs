@@ -137,6 +137,8 @@ const RECENT_SHOWN: usize = 30;
 /// PC (issue 421: "show also files you've recently downloaded or copied to the PC, like many Android file managers do"), newest first.
 fn load_recent(limit: usize) -> Vec<Recent> {
     let mut all = windows_recent(limit);
+    // what the user made here is recent whether Windows saw it opened or not ("new documents of every kind", 2026-12-14)
+    all.extend(made());
     if RECENT_ARRIVALS.load(std::sync::atomic::Ordering::Relaxed) {
         all.extend(recent_downloads(limit));
         all.extend(arrivals());
@@ -285,6 +287,56 @@ pub fn note_arrivals(items: &[PathBuf]) {
     if let (Some(t), Some(p)) = (text, arrivals_file()) {
         let _ = std::fs::write(p, t);
     }
+}
+
+/// The files the user made with rustyfiles ("New › Text document") lately, for Home's recent list: a document is recent from the
+/// moment it is made, before anything opens it. Kept apart from the copied arrivals, so that the switch for those does not hide it
+/// (2026-12-14: "new documents of every kind"). In `made.json` of the settings folder, at most [`MADE_KEPT`].
+static MADE: std::sync::Mutex<Option<Vec<(PathBuf, i64)>>> = std::sync::Mutex::new(None);
+const MADE_KEPT: usize = 60;
+
+fn made_file() -> Option<PathBuf> {
+    crate::settings::app_dir().map(|d| d.join("made.json"))
+}
+
+fn with_made<T>(f: impl FnOnce(&mut Vec<(PathBuf, i64)>) -> T) -> T {
+    let mut g = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    let list = g.get_or_insert_with(|| {
+        made_file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Vec<(PathBuf, i64)>>(&t).ok()).unwrap_or_default()
+    });
+    f(list)
+}
+
+/// Notes a document made here, so that it is in Recent at once. Called when the file is made; the list is written at once (it is a
+/// few lines).
+pub fn note_made(items: &[PathBuf]) {
+    if items.is_empty() {
+        return;
+    }
+    let now = ms_of(std::time::SystemTime::now());
+    let text = with_made(|list| {
+        list.retain(|(p, _)| !items.contains(p));
+        list.extend(items.iter().map(|p| (p.clone(), now)));
+        list.sort_by(|a, b| b.1.cmp(&a.1));
+        list.truncate(MADE_KEPT);
+        serde_json::to_string(list).ok()
+    });
+    if let (Some(t), Some(p)) = (text, made_file()) {
+        let _ = std::fs::write(p, t);
+    }
+}
+
+/// The made documents still on the disk and still recent.
+fn made() -> Vec<Recent> {
+    let since = ms_of(std::time::SystemTime::now()) - ARRIVAL_DAYS * 86_400_000;
+    let list = with_made(|l| l.clone());
+    list.into_iter()
+        .filter(|(_, at)| *at >= since)
+        .filter_map(|(p, at)| {
+            let meta = std::fs::metadata(&p).ok()?;
+            Some(Recent { name: p.file_name()?.to_string_lossy().into_owned(), target: p, used_ms: at, is_dir: meta.is_dir() })
+        })
+        .collect()
 }
 
 /// The noted arrivals still on the disk and still recent.

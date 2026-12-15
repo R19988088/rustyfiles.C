@@ -11,6 +11,8 @@ pub mod image;
 pub mod info;
 pub mod markdown;
 pub mod pdf;
+pub mod rb;
+mod rb_bf_init;
 pub mod rd_video;
 pub mod text;
 pub mod video;
@@ -23,6 +25,8 @@ pub fn all() -> Vec<Box<dyn Viewer>> {
         Box::new(image::ImageViewer::default()),
         Box::new(video::VideoViewer::default()),
         Box::new(pdf::PdfViewer::default()),
+        // (a REFLEC BEAT .rb is a zip: ahead of the archive viewer)
+        Box::new(rb::RbViewer::default()),
         // (before the archive viewer: a docx is a zip, and equal priorities go in this order)
         Box::new(document::DocumentViewer::default()),
         Box::new(archive::ArchiveViewer::default()),

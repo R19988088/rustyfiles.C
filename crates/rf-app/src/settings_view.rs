@@ -3390,32 +3390,17 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
             cx,
         )));
     }
-    let home_hidden = s.home_hidden.clone();
     let recent_arrivals = s.recent_arrivals;
-    let split_drives = s.home_split_drives;
+    // Home holds nothing but the recent list now (2026-12-14): its other sections and their switches are gone.
     v.push((ag(AppearanceGroup::Home), expander(
         "home-sections",
         p,
-        L::House,
-        t!("Ana sayfa bölümleri"),
+        L::Clock,
+        t!("Son kullanılanlar"),
         None,
         None,
         move || {
-            const SECTIONS: [(&str, &str, &str); 6] = [
-                ("quick", "hm-quick", "Hızlı Erişim"),
-                ("drives", "hm-drives", "Sürücüler"),
-                ("devices", "hm-devices", "Cihazlar"),
-                ("network", "hm-network", "Ağ konumları"),
-                ("tags", "hm-tags", "Etiketler"),
-                ("recent", "hm-recent", "Son kullanılanlar"),
-            ];
-            let mut rows: Vec<AnyElement> = SECTIONS
-                .iter()
-                .map(|&(key, id, label)| {
-                    let on = !home_hidden.iter().any(|h| h == key);
-                    sub(&pp, crate::i18n::t(label), None, switch(id, &pp, on, move |_, cx| settings::update(cx, |s| show_home_section(s, key, !on))))
-                })
-                .collect();
+            let mut rows: Vec<AnyElement> = Vec::new();
             // (issue 563)
             rows.push(sub(
                 &pp,
@@ -3423,14 +3408,6 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
                 Some(t!("İndirilenler'e yeni gelen ve bu bilgisayara kopyalanan dosyalar, açılmasalar da listede görünür. Kapalıyken yalnızca açtığınız öğeler.")),
                 switch("hm-recent-arrivals", &pp, recent_arrivals, move |_, cx| settings::update(cx, |s| s.recent_arrivals = !recent_arrivals)),
             ));
-            // the drives in groups, as This PC has them, each group on its own switch
-            rows.push(sub(&pp, crate::i18n::t("Sürücüleri gruplara ayır"), Some(crate::i18n::t("Yerel diskler, çıkarılabilir sürücüler (USB, disk) ve ağ sürücüleri ayrı başlıklar altında gösterilir, Bu bilgisayar'daki gibi.")), switch("hm-split-drives", &pp, split_drives, move |_, cx| settings::update(cx, |s| s.home_split_drives = !split_drives))));
-            if split_drives {
-                for (key, id, label) in [("drives_local", "hm-drives-local", "Yerel diskler"), ("drives_removable", "hm-drives-removable", "Çıkarılabilir sürücüler"), ("drives_network", "hm-drives-network", "Ağ sürücüleri")] {
-                    let on = !home_hidden.iter().any(|h| h == key);
-                    rows.push(sub(&pp, crate::i18n::t(label), None, switch(id, &pp, on, move |_, cx| settings::update(cx, |s| show_home_section(s, key, !on)))));
-                }
-            }
             rows
         },
         cx,
@@ -3497,7 +3474,7 @@ impl AppearanceGroup {
             Self::Sidebar => t!("Kenar çubuğu"),
             Self::Files => t!("Dosya listesi"),
             Self::Preview => t!("Önizleme paneli"),
-            Self::Home => t!("Ana sayfa"),
+            Self::Home => t!("Son kullanılanlar"),
         }
     }
 }
@@ -5678,14 +5655,6 @@ fn about(p: &Palette, cx: &mut App) -> Vec<AnyElement> {
     // (after the update card: the wordmark, the version, the update card)
     v.splice(3..3, own_updates);
     v
-}
-
-/// Shows or hides a section of the Home page (`Settings::home_hidden`).
-fn show_home_section(s: &mut Settings, key: &str, show: bool) {
-    s.home_hidden.retain(|h| h != key);
-    if !show {
-        s.home_hidden.push(key.to_string());
-    }
 }
 
 /// Shows or hides a sidebar section (`Settings::sidebar_hidden`).

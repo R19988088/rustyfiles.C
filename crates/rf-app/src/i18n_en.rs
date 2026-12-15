@@ -112,6 +112,7 @@ pub const EN: &[(&str, &str)] = &[
     ("Telefon gibi cihazlardaki öğeler burada değiştirilemez; kopyalayıp başka bir klasöre yapıştırabilirsiniz.", "Items on devices such as phones cannot be changed here; copy them and paste into another folder."),
     ("Cihazdan kopyalanıyor:", "Copying from device:"),
     ("Son kullanılanlar", "Recent"),
+    ("Henüz son kullanılan öğe yok", "No recent items yet"),
     ("Yükleniyor…", "Loading…"),
     ("Boş", "Empty"),
     ("Klasörler", "Folders"),

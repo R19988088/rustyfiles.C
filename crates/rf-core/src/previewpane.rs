@@ -2,7 +2,7 @@
 //!
 //! Everything here is plain arithmetic on logical pixels, so the rules can be tested without a window: whether the pane fits, the
 //! heights of the list and of the pane at the bottom, how far a drag may go so that the list keeps a usable size, the layout inside
-//! a wide and low pane (picture, properties, actions) and which properties stand in which column.
+//! a wide and low pane (picture, properties) and which properties stand in which column.
 //!
 //! The right position keeps the exact rule the window always had (`right_fits`); the tests pin it. Its rectangles are the window's
 //! own flexbox, which this change does not touch, so there is nothing to model for them here.
@@ -127,11 +127,8 @@ pub fn bottom_layout(area_w: f32, area_h: f32, want: f32, stacked: bool) -> Bott
 
 /// Padding around the content of the bottom pane.
 pub const WIDE_PAD: f32 = 12.;
-/// Gap between the picture, the properties and the actions.
+/// Gap between the picture and the properties.
 pub const WIDE_GAP: f32 = 16.;
-/// From this pane width on the actions (hash) stand in a column at the right; narrower, under the properties.
-pub const ACTIONS_RIGHT_FROM_W: f32 = 1100.;
-pub const ACTIONS_W: f32 = 200.;
 const VISUAL_MIN_W: f32 = 96.;
 /// An audio file's picture box also holds the player bar (button, seek line, time), which needs about this much.
 pub const AUDIO_MIN_W: f32 = 220.;
@@ -161,16 +158,13 @@ pub struct Inner {
     /// The name and the properties (and the text block, if any), beside the picture.
     pub props_w: f32,
     pub props_h: f32,
-    /// Width of the actions column at the right, or None when they stand under the properties.
-    pub actions_w: Option<f32>,
 }
 
 /// The layout inside a bottom pane `w` x `h` (its own padding is taken off below).
 pub fn inner(w: f32, h: f32, kind: VisualKind) -> Inner {
     let content_h = (h - 2. * WIDE_PAD).max(48.);
-    let actions_w = (w >= ACTIONS_RIGHT_FROM_W).then_some(ACTIONS_W);
     // The properties always keep a column of their own: the box at the left may take what is left of that, never more.
-    let reserved = 2. * WIDE_PAD + WIDE_GAP + PROP_MIN_COL_W + actions_w.map_or(0., |a| a + WIDE_GAP);
+    let reserved = 2. * WIDE_PAD + WIDE_GAP + PROP_MIN_COL_W;
     let visual_w = match kind {
         // a picture box about 4:3, never more than a third of the pane
         VisualKind::Picture => (content_h * 4. / 3.).clamp(VISUAL_MIN_W, VISUAL_MAX_W).min((w * 0.34).max(VISUAL_MIN_W)),
@@ -180,11 +174,8 @@ pub fn inner(w: f32, h: f32, kind: VisualKind) -> Inner {
         VisualKind::Audio => (content_h * 4. / 3.).clamp(VISUAL_MIN_W, VISUAL_MAX_W).max(AUDIO_MIN_W),
     }
     .min((w - reserved).max(VISUAL_MIN_W));
-    let mut props_w = w - 2. * WIDE_PAD - visual_w - WIDE_GAP;
-    if let Some(a) = actions_w {
-        props_w -= a + WIDE_GAP;
-    }
-    Inner { visual_w, visual_h: content_h, props_w: props_w.max(0.), props_h: content_h, actions_w }
+    let props_w = w - 2. * WIDE_PAD - visual_w - WIDE_GAP;
+    Inner { visual_w, visual_h: content_h, props_w: props_w.max(0.), props_h: content_h }
 }
 
 /// The width of the name-and-properties block when a text / archive / shortcut block stands after it (`has_block`): about half of the
@@ -199,13 +190,10 @@ pub fn info_width(props_w: f32, has_block: bool) -> f32 {
 /// The name line above the properties, and the gap the stack puts between its parts.
 pub const TITLE_H: f32 = 24.;
 pub const STACK_GAP: f32 = 6.;
-/// The hash button standing under the properties: two paddings of 6 and one line of 20.
-pub const HASH_BTN_H: f32 = 32.;
 
-/// The height the property columns may have in a block `props_h` high that holds the name, the columns and (under them) the hash button.
-pub fn props_avail_h(props_h: f32, hash_under: bool) -> f32 {
-    let button = if hash_under { STACK_GAP + HASH_BTN_H } else { 0. };
-    (props_h - TITLE_H - STACK_GAP - button).max(0.)
+/// The height the property columns may have in a block `props_h` high that holds the name and the columns.
+pub fn props_avail_h(props_h: f32) -> f32 {
+    (props_h - TITLE_H - STACK_GAP).max(0.)
 }
 
 /// Whether a name of `chars` characters may not fit on the one line of a block `width` wide (text_sm, semibold: about 8 px a character
@@ -363,16 +351,14 @@ mod tests {
     }
 
     #[test]
-    fn inside_a_low_pane_the_picture_is_at_the_left_and_the_actions_fit() {
-        // 200 high, 1200 wide: picture 176 high and 4:3 wide (234), properties, then an actions column
+    fn inside_a_low_pane_the_picture_is_at_the_left_and_the_properties_follow_it() {
+        // 200 high, 1200 wide: picture 176 high and 4:3 wide (234), then the properties
         let i = inner(1200., 200., VisualKind::Picture);
         assert_eq!(i.visual_h, 176.);
         assert!((i.visual_w - 234.667).abs() < 0.01);
-        assert_eq!(i.actions_w, Some(ACTIONS_W));
-        assert!((i.props_w - (1200. - 24. - i.visual_w - 16. - 216.)).abs() < 0.01);
-        // narrower than 1100: the actions go under the properties and the properties get the room
+        assert!((i.props_w - (1200. - 24. - i.visual_w - 16.)).abs() < 0.01);
+        // a narrower pane leaves the properties the same room behind the picture
         let n = inner(900., 200., VisualKind::Picture);
-        assert_eq!(n.actions_w, None);
         assert!((n.props_w - (900. - 24. - n.visual_w - 16.)).abs() < 0.01);
         // the picture box is never more than about a third of the pane
         let s = inner(BOTTOM_MIN_W, 400., VisualKind::Picture);
@@ -440,28 +426,25 @@ mod tests {
     }
 
     #[test]
-    fn the_stack_of_name_properties_and_button_is_counted_in_full() {
-        // name 24 + gap 6 + columns; with the button under them also a gap 6 and 32
-        assert_eq!(props_avail_h(176., false), 146.);
-        assert_eq!(props_avail_h(176., true), 108.);
-        assert_eq!(props_avail_h(10., true), 0.);
-        // the case the review named: a folder (no hash) with 7 properties at pane height 200. The stack needs 24 + 6 + (7*16 + 6*6) = 178
+    fn the_stack_of_name_and_properties_is_counted_in_full() {
+        // name 24 + gap 6 + columns
+        assert_eq!(props_avail_h(176.), 146.);
+        assert_eq!(props_avail_h(10.), 0.);
+        // a folder with 7 properties at pane height 200. The stack needs 24 + 6 + (7*16 + 6*6) = 178
         // against 176 of content: it must not be planned as one column that overflows by 2 px.
-        let p = property_plan(600., props_avail_h(176., false), 7);
+        let p = property_plan(600., props_avail_h(176.), 7);
         let need = |rows: usize| rows as f32 * PROP_ROW_H + rows.saturating_sub(1) as f32 * PROP_GAP;
         for r in &p.columns {
             assert!(TITLE_H + STACK_GAP + need(r.len()) <= 176., "{:?}", p.columns);
         }
-        // every plan that does not overflow fits the content height, button or not
-        for under in [false, true] {
-            for count in 0..30 {
-                for h in [120., 176., 300., 496.] {
-                    let p = property_plan(900., props_avail_h(h - 24., under), count);
-                    if !p.overflow {
-                        let tallest = p.columns.iter().map(|r| r.len()).max().unwrap_or(0);
-                        let stack = TITLE_H + STACK_GAP + need(tallest) + if under { STACK_GAP + HASH_BTN_H } else { 0. };
-                        assert!(stack <= h - 24. + 0.01, "under {under} count {count} h {h}");
-                    }
+        // every plan that does not overflow fits the content height
+        for count in 0..30 {
+            for h in [120., 176., 300., 496.] {
+                let p = property_plan(900., props_avail_h(h - 24.), count);
+                if !p.overflow {
+                    let tallest = p.columns.iter().map(|r| r.len()).max().unwrap_or(0);
+                    let stack = TITLE_H + STACK_GAP + need(tallest);
+                    assert!(stack <= h - 24. + 0.01, "count {count} h {h}");
                 }
             }
         }

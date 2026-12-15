@@ -816,12 +816,6 @@ pub struct Settings {
     /// Drive"), by its key in `places::DRIVE_PLACE_ICONS`; a folder not named here has the folder's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub drive_place_icons: Vec<(std::path::PathBuf, String)>,
-    /// Sections of the Home page that are hidden: "quick", "drives", "devices", "tags",
-    /// "network", "recent".
-    pub home_hidden: Vec<String>,
-    /// The Home page's drives are three groups, as in This PC: local disks, removable drives (USB, discs) and network drives (off: one list).
-    /// A group can be hidden on its own with `home_hidden` ("drives_local", "drives_removable", "drives_network").
-    pub home_split_drives: bool,
     /// "Clear" on Home's recent items: only items used after this moment are listed (Windows'
     /// own list of recent items is left alone).
     pub recent_cleared_ms: i64,
@@ -1638,8 +1632,6 @@ impl Default for Settings {
             sidebar_folded: Vec::new(),
             drive_places: Vec::new(),
             drive_place_icons: Vec::new(),
-            home_hidden: Vec::new(),
-            home_split_drives: false,
             recent_cleared_ms: 0,
             search_history: Vec::new(),
             toolbar_hidden: Vec::new(),

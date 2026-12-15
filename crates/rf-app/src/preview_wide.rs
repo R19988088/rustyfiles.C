@@ -1,10 +1,9 @@
 //! The preview pane laid out for a wide and low box: the pane under the file list (setting `preview_position` = bottom).
 //!
-//! The pane at the right is a tall column (picture, name, text, properties, hash). Here the same things stand side by side:
+//! The pane at the right is a tall column (picture, name, text, properties). Here the same things stand side by side:
 //! the picture or icon at the left, the name and the properties in columns beside it, a text / archive / shortcut block
-//! after them when the file has one, and the hash action in a column at the right (or under the properties when the pane
-//! is not wide enough for a column). A video's player bar stands under its picture. What goes where, and how many columns the
-//! properties get, is decided by the pure rules in `rf_core::previewpane`; this file only draws them.
+//! after them when the file has one. A video's player bar stands under its picture. What goes where, and how many columns
+//! the properties get, is decided by the pure rules in `rf_core::previewpane`; this file only draws them.
 //!
 //! This is a child module of `preview` (see the `#[path]` line there): it uses the pane's own state, so a video, a Windows
 //! preview handler, the text and the properties behave exactly as at the right.
@@ -38,17 +37,7 @@ impl Preview {
         } else {
             VisualKind::Picture
         };
-        let hash_el = self.wide_hash(&path, &e, &p, cx);
-        let mut inner = pp::inner(size.0, size.1, kind);
-        if hash_el.is_none() {
-            // nothing for the actions column: its room goes to the properties
-            if let Some(a) = inner.actions_w.take() {
-                inner.props_w += a + pp::WIDE_GAP;
-            }
-        }
-
-        // the hash action stands in the right column when there is one, else under the properties
-        let (hash_under, hash_side) = if inner.actions_w.is_some() { (None, hash_el) } else { (hash_el, None) };
+        let inner = pp::inner(size.0, size.1, kind);
 
         // ---- the picture, and under it the player bar
         let bar_h = if playable { 36. + 8. } else { 0. };
@@ -136,9 +125,9 @@ impl Preview {
         let rows = self.property_rows(&path, &e, cx);
         // with a block of its own after them the properties keep to about half of the room, one or two columns
         let info_w = pp::info_width(inner.props_w, has_block);
-        // (a few pixels of safety in the width: the box is measured by arithmetic, not by the layout. The height counts the name, the
-        // gaps of the stack and the button under the properties; a value that wraps still makes its column taller, and the box scrolls)
-        let plan = pp::property_plan((info_w - 4.).max(0.), pp::props_avail_h(inner.props_h, hash_under.is_some()), rows.len());
+        // (a few pixels of safety in the width: the box is measured by arithmetic, not by the layout. The height counts the name and the
+        // gaps of the stack; a value that wraps still makes its column taller, and the box scrolls)
+        let plan = pp::property_plan((info_w - 4.).max(0.), pp::props_avail_h(inner.props_h), rows.len());
         let columns = plan.columns.iter().map(|r| {
             v_flex()
                 .w(px(plan.col_w))
@@ -170,8 +159,7 @@ impl Preview {
                     .child(full_name.clone())
                     .when(cut, |d| d.tooltip(move |w, cx| gpui_kit::component::tooltip::Tooltip::new(full_name.clone()).build(w, cx))),
             )
-            .child(h_flex().gap(px(pp::PROP_COL_GAP)).items_start().children(columns))
-            .children(hash_under);
+            .child(h_flex().gap(px(pp::PROP_COL_GAP)).items_start().children(columns));
 
         // ---- a text / archive / shortcut block after the properties
         let block: Option<AnyElement> = if let Some(text) = text {
@@ -200,9 +188,6 @@ impl Preview {
                 .map(|(_, x)| div().flex_1().min_w_0().h_full().overflow_hidden().child(render_extra_sized(&p, x, true)).into_any_element())
         };
 
-        // ---- the actions column at the right (wide panes only)
-        let actions = inner.actions_w.zip(hash_side).map(|(w, el)| v_flex().id("pv-wide-actions").w(px(w)).flex_shrink_0().h_full().overflow_y_scroll().child(el));
-
         h_flex()
             .id("preview-wide")
             .size_full()
@@ -213,29 +198,6 @@ impl Preview {
             .child(visual_col)
             .child(info)
             .children(block)
-            .children(actions)
             .into_any_element()
-    }
-
-    /// The hash action of the pane: a button that opens the file's hashes in Properties. Folders have none.
-    fn wide_hash(&mut self, path: &Path, e: &Entry, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if e.is_dir() {
-            return None;
-        }
-        let path2 = path.to_path_buf();
-        Some(
-            div()
-                .id("hash-btn")
-                .px_3()
-                .py_1p5()
-                .rounded(theme::RADIUS_SM)
-                .bg(p.hover)
-                .hover(|s| s.bg(p.pressed))
-                .cursor_pointer()
-                .text_sm()
-                .child(t!("Hash hesapla (MD5, SHA…)"))
-                .on_click(cx.listener(move |this, _, _, cx| crate::properties_view::open_hashes(path2.clone(), this.images.clone(), cx)))
-                .into_any_element(),
-        )
     }
 }

@@ -919,6 +919,10 @@ impl FolderView {
         cx.spawn(async move |this, cx| {
             if let Ok(path) = task.await {
                 crate::undo::push(crate::undo::UndoOp::Created { path: path.clone() });
+                // (a document made here is one of the user's recent files at once: "new documents of every kind" in Recent, 2026-12-14)
+                if !folder {
+                    crate::places::note_made(&[path.clone()]);
+                }
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
                 let _ = this.update(cx, |v, cx| {
                     v.expect_new_item(name, cx);
