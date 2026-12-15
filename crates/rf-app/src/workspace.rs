@@ -7889,7 +7889,9 @@ impl Render for Workspace {
         let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let show_commandbar = matches!(self.active_tab().read(cx).location(), Location::Path(_) | Location::Search { .. } | Location::Library { .. } | Location::Tag(_) | Location::Shell { .. })
             || ((explorer_look || cx.global::<crate::settings::Settings>().commandbar_on_home) && matches!(self.active_tab().read(cx).location(), Location::Home));
-        let commandbar = (show_commandbar && show_toolbar).then(|| self.render_commandbar(&p, cx).into_any_element());
+        // (Settings › Touch mode: the bar is a row of wide buttons for a finger; off, it is out of the way and the list keeps its room)
+        let touch_mode = cx.global::<crate::settings::Settings>().touch_mode;
+        let commandbar = (show_commandbar && show_toolbar && touch_mode).then(|| self.render_commandbar(&p, cx).into_any_element());
         // (Settings › "The command bar over the list only" keeps it over the list in the Windows look too, clear of the sidebar)
         let over_list = cx.global::<crate::settings::Settings>().commandbar_over_list;
         let (top_commandbar, content_commandbar) = if windows_theme && !over_list { (commandbar, None) } else { (None, commandbar) };

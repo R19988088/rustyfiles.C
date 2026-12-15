@@ -959,6 +959,8 @@ pub const EN: &[(&str, &str)] = &[
     ("Windows Dosya Gezgini görünümünde onun ölçüleri: listede ve kenar çubuğunda 12 piksel Segoe UI (açık temada siyah), Ayrıntılar satırları 28, kenar çubuğu satırları 32 piksel", "With the Windows File Explorer look, its measures: 12 px Segoe UI in the list and the sidebar (black in the light theme), Details rows 28 px apart, the sidebar's 32"),
     ("Kompakt menüler", "Compact menus"),
     ("Windows Dosya Gezgini görünümünde menüler Windows'un kendi menüsü boyutunda olur: daha sık satırlar ve 12 piksel yazı", "With the Windows File Explorer look, menus at the size of Windows' own: closer rows and 12 px text"),
+    ("Dokunmatik mod", "Touch mode"),
+    ("Açıkken komut çubuğu listenin üstünde durur, düğmeleri parmakla kullanılacak yerde; kapalıyken çubuk görünmez ve listeye yer açar", "On, the command bar stands over the list, its buttons where a finger finds them; off, the bar is out of the way and the list keeps its room"),
     ("Komut çubuğu yalnızca listenin üstünde", "The command bar over the list only"),
     ("Windows Dosya Gezgini görünümünde komut çubuğu kenar çubuğunun üstüne uzanmaz, bu görünüm kapalıyken olduğu gibi yalnızca listenin üstünde durur", "With the Windows File Explorer look, the command bar doesn't run over the sidebar: it stands over the list only, as without that look"),
     ("Komut çubuğunun yüksekliği", "Command bar height"),

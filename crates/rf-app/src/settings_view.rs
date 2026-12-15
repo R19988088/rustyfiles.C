@@ -2711,6 +2711,13 @@ fn appearance(p: &Palette, s: &Settings, cx: &mut App) -> Vec<AnyElement> {
         )),
         (ag(AppearanceGroup::Toolbar), card(
             p,
+            L::Touchpad,
+            t!("Dokunmatik mod"),
+            Some(t!("Açıkken komut çubuğu listenin üstünde durur, düğmeleri parmakla kullanılacak yerde; kapalıyken çubuk görünmez ve listeye yer açar")),
+            sw("touch-mode", p, s.touch_mode, |s, v| s.touch_mode = v),
+        )),
+        (ag(AppearanceGroup::Toolbar), card(
+            p,
             L::PanelTop,
             t!("Komut çubuğu yalnızca listenin üstünde"),
             Some(t!("Windows Dosya Gezgini görünümünde komut çubuğu kenar çubuğunun üstüne uzanmaz, bu görünüm kapalıyken olduğu gibi yalnızca listenin üstünde durur")),

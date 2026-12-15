@@ -1061,6 +1061,9 @@ pub struct Settings {
     /// The command bar's height in pixels: 0 the look's own (58 with the Windows look, 44 without, 38 in a compact window), or 48,
     /// 44 or 36 (its buttons 28 high then) (issue 693).
     pub command_bar_height: u8,
+    /// Touch mode: the command bar stands over the list, its buttons where a finger finds them; off, the bar is out of the way and
+    /// the list keeps its room (the user, 2026-12-15: off by default). The address row and the tab strip stay as they are.
+    pub touch_mode: bool,
     /// "Compact items", Explorer's "Compact view": every folder's Details rows are thinner (30 → 22 at the default size) and the grid's
     /// tiles closer, the name nearer its picture (a Discord request, 2026-11-23).
     #[serde(default)]
@@ -1731,6 +1734,7 @@ impl Default for Settings {
             commandbar_on_home: false,
             picker_search_everywhere: false,
             command_bar_height: 0,
+            touch_mode: false,
             compact_items: false,
             alternating_rows: false,
             tile_name_lines: 2,
