@@ -677,11 +677,11 @@ impl Places {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         let user_pins = cx.try_global::<crate::settings::Settings>().and_then(|s| s.pinned.clone());
-        // Two pieces of work, so that the sidebar does not wait for the slow one. The recent items ask the disk about the place each
-        // one names (a stat each), and so do the cloud entries (OneDrive, Dropbox, Google Drive...); a place that has to wake up first
-        // (an offline share, a sleeping disk, a WSL folder opened lately) answers after seconds. The WSL distributions are read from
-        // the registry and cost nothing. The pinned folders and the drives need none of that.
-        // The lists are not complete until the second piece is in, so the jump list waits for it again after a refresh.
+        // Work in pieces, so that the sidebar does not wait for the slow ones. What it draws — the pins, the user folders and the drives — is
+        // the first and the quickest (20 ms here). The recent items ask the disk about the place each one names (a stat each), and so do
+        // the cloud entries (OneDrive, Dropbox, Google Drive...); a place that has to wake up first (an offline share, a sleeping disk, a
+        // WSL folder opened lately) answers after seconds. The WSL distributions are read from the registry and cost nothing.
+        // The lists are not complete until the last piece is in, so the jump list waits for it again after a refresh.
         self.extras_loaded = false;
         let work = cx.background_spawn(async move {
             let known = rf_win::known_folders();
@@ -707,10 +707,12 @@ impl Places {
             };
             // (less the drives the user hides and the ones Explorer hides)
             let drives = rf_win::drives::visible_drives();
-            let libraries = rf_win::libraries::list();
-            let network = rf_win::network::network_shortcuts();
-            (pinned, user_folders, drives, libraries, network)
+            (pinned, user_folders, drives)
         });
+        // The libraries and the network shortcuts come apart from the list above: reading a library goes through `IShellLibrary`, and the shell
+        // can take seconds on a cold start (3 s on this machine, against 20 ms for the pins and drives the sidebar needs); the sidebar used
+        // to wait for it, with every row missing until it answered. They land in the sidebar's Libraries and network rows when they come.
+        let slow = cx.background_spawn(async move { (rf_win::libraries::list(), rf_win::network::network_shortcuts()) });
         let began = std::time::Instant::now();
         let extras = cx.background_spawn(async move {
             let recent = load_recent(RECENT_SHOWN);
@@ -720,7 +722,7 @@ impl Places {
             (recent, rf_win::dock::startrecent::recent_tracking_on(), load_cloud_and_wsl())
         });
         self._task = Some(cx.spawn(async move |this, cx| {
-            let (pinned, user_folders, drives, libraries, network) = work.await;
+            let (pinned, user_folders, drives) = work.await;
             // the names of the pinned folders and of the folders above them (the breadcrumb of a click on a pin), read off the UI
             // thread and not in the piece the sidebar waits for
             let pin_paths: Vec<PathBuf> = pinned.iter().chain(user_folders.iter().map(|(_, f)| f)).flat_map(|p| crate::nav_touch::label_paths(&p.path)).collect();
@@ -742,9 +744,15 @@ impl Places {
                 p.pinned = pinned;
                 p.user_folders = user_folders;
                 p.drives = drives;
+                p.loaded = true;
+                p.remember_read();
+                cx.notify();
+            });
+            let (libraries, network) = slow.await;
+            let _ = this.update(cx, |p, cx| {
+                // (the sidebar's Libraries and network rows arrive here, a moment after the pins and drives above)
                 p.libraries = libraries;
                 p.network = network;
-                p.loaded = true;
                 p.remember_read();
                 cx.notify();
             });
