@@ -4329,8 +4329,9 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// Navigation row: back / forward / up / refresh, the Omnibar (one box for path, search and
-    /// commands, like Files) and the Status Center button.
+    /// Navigation row: back / forward / refresh, the Omnibar (one box for path, search and
+    /// commands, like Files), the bar's right group (filter, Sort, View and the preview pane) and the Status Center button.
+    /// (Up keeps Alt+↑ and the mouse's Back button, but has no button of its own here.)
     fn render_toolbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let popups_open = self.popups_open(cx);
         let explorer_look = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
@@ -4338,7 +4339,6 @@ impl Workspace {
         let can_back = tab.history.can_back();
         let can_fwd = tab.history.can_forward();
         let loc = tab.location().clone();
-        let can_up = loc.parent().is_some();
         // The Omnibar shows the search box only while it is being typed in; afterwards the path
         // comes back and a small chip keeps the active query visible (and clearable).
         let searching = self.search_mode;
@@ -4497,9 +4497,10 @@ impl Workspace {
                     .on_mouse_down(MouseButton::Right, cx.listener(|this, _, window, cx| this.show_history_menu(false, window, cx)))
                     .child(self.nav_button("fwd", L::ArrowRight, can_fwd, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.forward(cx)))),
             )
-            .child(self.nav_button("up", L::ArrowUp, can_up, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.up(cx))))
             .child(self.nav_button("refresh", L::RotateCw, true, p, cx, |this, _, cx| this.with_tab(cx, |v, cx| v.refresh(cx))))
             .child(omnibar)
+            // (filter, Sort, View and the preview pane stand at the address's right, in this row: the bar's right group)
+            .children(self.render_bar_right(p, cx))
             .child(crate::status_center::render_button(&self.ops, p, cx))
             // Settings as a button of its own (in place of the sidebar's row, when asked for): beside the Status Center, in the row
             // that every page has. On the command bar it was gone wherever the bar is not drawn (Home, the Recycle Bin, Settings
@@ -4548,12 +4549,134 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Command bar above the file list (Files' toolbar): create, clipboard and item commands on
-    /// the left; sort, view and the preview pane on the right.
+    /// Command bar above the file list (Files' toolbar): create, clipboard and item commands, and the buttons the user moved to
+    /// its right ([`GAP`](crate::toolbar_layout::GAP)). Sort, view, filter and the preview pane stand in the address row instead
+    /// (`render_bar_right`).
     /// The line under and over the command bar: with the Windows look in light, Explorer's own grey (`DDE2E6`), else the divider.
     /// The bookmarks bar's line is the same.
     pub(super) fn bar_border(&self, p: &Palette, windows_theme: bool) -> Hsla {
         if !windows_theme || p.dark || self.glass_shown || theme::light_explorer_uses_material() { p.divider } else { gpui_kit::rgb(0xDDE2E6).into() }
+    }
+
+    /// The bar's right group — filter, Sort, View and the preview pane — in the user's order (issue 405), as the address row draws it.
+    ///
+    /// It stands at the right of the address, in the address row itself, the way Explorer keeps its own Sort and View beside its
+    /// address bar; the command bar's right side keeps only the buttons the user moved past its gap.
+    fn render_bar_right(&mut self, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
+        let in_folder = self.active_tab().read(cx).location().path().is_some();
+        let filter_on = self.filter_bar;
+        let preview_open = self.preview_open && !self.preview_no_room;
+        let command_width = if windows_theme && self.viewport_w >= 1200. { px(46.) } else { px(36.) };
+        let popups_open = self.popups_open(cx);
+        // (Settings > Appearance > Toolbar buttons: the pictures' size, issue 248)
+        let icon_px = px(crate::toolbar_layout::icon_px(cx.global::<crate::settings::Settings>().toolbar_icon_size));
+        // (Windows' own pictures in the Explorer look, and in the other one when asked for: issue 382)
+        let windows_icons = windows_theme || cx.global::<crate::settings::Settings>().toolbar_windows_icons;
+        let toolbar_icon = |icon: L| {
+            #[cfg(target_os = "windows")]
+            if windows_icons {
+                if let Some(glyph) = crate::icons::windows_theme_icon_glyph(icon) {
+                    return crate::icons::windows_theme_glyph(glyph, icon_px);
+                }
+            }
+            Icon::new(icon).size(icon_px).into_any_element()
+        };
+        // how each button is shown (picture, word or both: issue 374)
+        let looks = cx.global::<crate::settings::Settings>().toolbar_look.clone();
+        let look = |name: &str| crate::toolbar_layout::look_of(&looks, name);
+        // (the pictures in the accent colour, as Files has them: issue 413)
+        let accent_icons = cx.global::<crate::settings::Settings>().toolbar_accent_icons;
+        let hidden = cx.global::<crate::settings::Settings>().toolbar_hidden.clone();
+        let on = |k: &str| !hidden.iter().any(|h| h == k);
+        let sep = || div().w(px(1.)).h(px(20.)).mx_1().bg(p.divider);
+        let drop = |id: &'static str, icon: L, label: Option<&'static str>, tip: &'static str, enabled: bool, look: crate::toolbar_layout::Look, cx: &mut Context<Self>, which: fn(&Self, &App) -> crate::ctx_menu::BarMenu| {
+            // (a word of its own, or the tooltip's: "Sırala ve gruplandır")
+            let label: Option<SharedString> = look.word_shown(label.is_some()).then(|| label.map(SharedString::from).unwrap_or_else(|| crate::i18n::t(tip).into()));
+            h_flex()
+                .id(id)
+                .role(Role::Button)
+                .aria_label(accessible_name(crate::i18n::t(tip)))
+                .h(px(theme::command_button_px()))
+                .px_2()
+                .gap_1()
+                .flex_shrink_0()
+                .items_center()
+                .rounded(theme::RADIUS_SM)
+                .text_sm()
+                .text_color(if enabled { p.text } else { p.text_tertiary })
+                .when(!popups_open, |d| d.tooltip(move |w, cx| crate::preview::clear_of_preview(gpui_kit::component::tooltip::Tooltip::new(crate::i18n::t(tip)).build(w, cx), cx)))
+                .when(look.icon(), |d| d.child(div().flex().when(accent_icons && enabled, |d| d.text_color(p.accent)).child(toolbar_icon(icon))))
+                .children(label.map(|l| div().whitespace_nowrap().child(l)))
+                // (Explorer's "See more" has no arrow, issue 229; nor with Windows' pictures in the other look, issue 403)
+                .when(!(windows_icons && id == "cb-more"), |d| d.child(div().text_color(p.text_secondary).child(toolbar_icon(L::ChevronDown))))
+                .when(enabled, |d| {
+                    d.hover(|s| s.bg(p.hover)).active(|s| s.bg(p.pressed)).on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        let menu = which(this, cx);
+                        // drop down from under the button (this row's bottom edge)
+                        let pos = point(ev.position().x - px(14.), theme::titlebar_h() + px(theme::address_row_h(windows_theme)));
+                        this.active_tab().clone().update(cx, |v, cx| v.show_bar_menu(menu, pos, window, cx));
+                    }))
+                })
+        };
+        // the right group in the user's order (issue 405); Sort and View stand in the left group of the Explorer look
+        let order = crate::toolbar_layout::right_order(&cx.global::<crate::settings::Settings>().toolbar_right_order, windows_theme);
+        let mut els: Vec<AnyElement> = Vec::new();
+        for key in order {
+            let el: Option<AnyElement> = match key.as_str() {
+                "filter" => on("filter").then(|| {
+                    div()
+                        .id("cb-filter")
+                        .role(Role::Button)
+                        .aria_label(t!("Filtrele"))
+                        .aria_toggled(if filter_on { Toggled::True } else { Toggled::False })
+                        .h(px(theme::command_button_px()))
+                        .w(command_width)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(theme::RADIUS_SM)
+                        .tooltip(|w, cx| crate::preview::clear_of_preview(gpui_kit::component::tooltip::Tooltip::new(t!("Filtrele")).build(w, cx), cx))
+                        .when(filter_on, |d| d.bg(p.selection).text_color(p.accent))
+                        .when(!filter_on, |d| d.hover(|s| s.bg(p.hover)))
+                        .when(in_folder, |d| d.on_click(cx.listener(|this, _, window, cx| this.toggle_filter_bar(window, cx))))
+                        .when(!in_folder, |d| d.text_color(p.text_tertiary))
+                        .child(div().flex().when(accent_icons, |d| d.text_color(p.accent)).child(toolbar_icon(L::ListFilter)))
+                        .into_any_element()
+                }),
+                "sort" => (!windows_theme && on("sort")).then(|| drop("cb-sort", L::ArrowUpDown, None, "Sırala ve gruplandır", in_folder, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
+                "view" => (!windows_theme && on("view")).then(|| {
+                    drop("cb-view", L::LayoutGrid, None, "Görünüm", true, look("view"), cx, move |this, _| crate::ctx_menu::BarMenu::View { dual: this.tabs[this.active].right.is_some(), shelf: this.shelf_open }).into_any_element()
+                }),
+                // (the line before it stays with it, wherever it stands)
+                "preview" => on("preview").then(|| {
+                    h_flex().items_center().child(sep()).child({
+                        div()
+                            .id("cb-preview")
+                            .role(Role::Button)
+                            .aria_label(accessible_name(t!("Önizleme bölmesi  (Alt+P)")))
+                            .aria_toggled(if preview_open { Toggled::True } else { Toggled::False })
+                            .h(px(theme::command_button_px()))
+                            .w(command_width)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(theme::RADIUS_SM)
+                            .tooltip(|w, cx| crate::preview::clear_of_preview(gpui_kit::component::tooltip::Tooltip::new(t!("Önizleme bölmesi  (Alt+P)")).build(w, cx), cx))
+                            .when(preview_open, |d| d.bg(p.selection).text_color(p.accent))
+                            .when(!preview_open, |d| d.hover(|s| s.bg(p.hover)))
+                            .child(div().flex().when(accent_icons, |d| d.text_color(p.accent)).child(toolbar_icon(L::PanelRight)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.toggle_preview(cx);
+                            }))
+                    })
+                    .into_any_element()
+                }),
+                _ => None,
+            };
+            els.extend(el);
+        }
+        els
     }
 
     fn render_commandbar(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -4573,12 +4696,10 @@ impl Workspace {
         let in_shell = matches!(tab.location(), Location::Shell { .. });
         let writable_sel = has_sel;
         let renamable_sel = has_sel && !in_shell;
-        let preview_open = self.preview_open && !self.preview_no_room;
         let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
         let command_width = if windows_theme && self.viewport_w >= 1200. { px(46.) } else { px(36.) };
         let sort_label = (windows_theme && self.viewport_w >= 1200.).then(|| crate::i18n::tx("Sırala", "Sort"));
         let view_label = (windows_theme && self.viewport_w >= 1200.).then(|| crate::i18n::tx("Görünüm", "View"));
-        let filter_on = self.filter_bar;
         let paste_ok = (in_folder || in_shell) && rf_win::clipboard::can_paste();
         // (Settings > Appearance > Toolbar buttons: the pictures' size, issue 248)
         let icon_px = px(crate::toolbar_layout::icon_px(cx.global::<crate::settings::Settings>().toolbar_icon_size));
@@ -4935,63 +5056,8 @@ impl Workspace {
                         .child(Icon::new(if all_folded { L::ChevronsUpDown } else { L::ChevronsDownUp }).size(px(16.))),
                 )
             })
-            .children({
-                // the right group in the user's order (issue 405); Sort and View stand in the left group of the Explorer look
-                let order = crate::toolbar_layout::right_order(&cx.global::<crate::settings::Settings>().toolbar_right_order, windows_theme);
-                let mut els: Vec<AnyElement> = Vec::new();
-                for key in order {
-                    let el: Option<AnyElement> = match key.as_str() {
-                        "filter" => on("filter").then(|| {
-                div()
-                    .id("cb-filter")
-                    .role(Role::Button)
-                    .aria_label(t!("Filtrele"))
-                    .aria_toggled(if filter_on { Toggled::True } else { Toggled::False })
-                    .h(px(theme::command_button_px()))
-                    .w(command_width)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(theme::RADIUS_SM)
-                    .tooltip(|w, cx| crate::preview::clear_of_preview(gpui_kit::component::tooltip::Tooltip::new(t!("Filtrele")).build(w, cx), cx))
-                    .when(filter_on, |d| d.bg(p.selection).text_color(p.accent))
-                    .when(!filter_on, |d| d.hover(|s| s.bg(p.hover)))
-                    .when(in_folder, |d| d.on_click(cx.listener(|this, _, window, cx| this.toggle_filter_bar(window, cx))))
-                    .when(!in_folder, |d| d.text_color(p.text_tertiary))
-                    .child(div().flex().when(accent_icons, |d| d.text_color(p.accent)).child(toolbar_icon(L::ListFilter)))
-                        .into_any_element()}),
-                        "sort" => (!windows_theme && on("sort")).then(|| drop("cb-sort", L::ArrowUpDown, None, "Sırala ve gruplandır", in_folder, look("sort"), cx, |_, _| crate::ctx_menu::BarMenu::Sort).into_any_element()),
-                        "view" => (!windows_theme && on("view")).then(|| {
-                            drop("cb-view", L::LayoutGrid, None, "Görünüm", true, look("view"), cx, move |this, _| crate::ctx_menu::BarMenu::View { dual: this.tabs[this.active].right.is_some(), shelf: this.shelf_open }).into_any_element()
-                        }),
-                        // (the line before it stays with it, wherever it stands)
-                        "preview" => on("preview").then(|| h_flex().items_center().child(sep()).child({
-                div()
-                    .id("cb-preview")
-                    .role(Role::Button)
-                    .aria_label(accessible_name(t!("Önizleme bölmesi  (Alt+P)")))
-                    .aria_toggled(if preview_open { Toggled::True } else { Toggled::False })
-                    .h(px(theme::command_button_px()))
-                    .w(command_width)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(theme::RADIUS_SM)
-                    .tooltip(|w, cx| crate::preview::clear_of_preview(gpui_kit::component::tooltip::Tooltip::new(t!("Önizleme bölmesi  (Alt+P)")).build(w, cx), cx))
-                    .when(preview_open, |d| d.bg(p.selection).text_color(p.accent))
-                    .when(!preview_open, |d| d.hover(|s| s.bg(p.hover)))
-                    .child(div().flex().when(accent_icons, |d| d.text_color(p.accent)).child(toolbar_icon(L::PanelRight)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.toggle_preview(cx);
-                    }))
-                        }).into_any_element()),
-                        _ => None,
-                    };
-                    els.extend(el);
-                }
-                els
-            })
-            // (Settings, when it is a button of its own, stands in the address row: issue 399)
+            // (the right group — filter, Sort, View, the preview pane — stands in the address row, beside the address:
+            // `render_bar_right`; only the buttons the user moved past the gap are left at this bar's right)
     }
 
     fn render_breadcrumb(&mut self, loc: &Location, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -5044,28 +5110,6 @@ impl Workspace {
             hidden = Some(loc);
         }
         let n = crumbs.len();
-        let windows_theme = cx.global::<crate::settings::Settings>().windows_file_explorer_theme;
-        let home_icon = div()
-            .id("crumb-home")
-            .role(Role::Button)
-            .aria_label(crate::i18n::t("Son kullanılanlar").to_string())
-            // every part of the path is as tall as the row's text parts, so the whole of what lights up can be clicked
-            .h(px(CRUMB_H))
-            .flex()
-            .items_center()
-            .px_1()
-            .rounded(theme::RADIUS_SM)
-            .hover(|s| s.bg(p.hover))
-            .child(if windows_theme {
-                crate::icons::windows_home_icon(px(14.))
-            } else {
-                Icon::new(L::Clock).size(px(14.)).text_color(p.text_secondary).into_any_element()
-            })
-            .on_click(cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.navigate(Location::Home, window, cx);
-            }));
-        row = row.child(home_icon);
         let chevron = |id: (&'static str, usize), dir: Option<PathBuf>, p: &Palette, cx: &mut Context<Self>| {
             div()
                 .id(id)
@@ -5107,7 +5151,10 @@ impl Workspace {
                     );
                 }
             }
-            row = row.child(chevron(("crumb-chev", i), prev_dir.clone(), p, cx));
+            // (no line before the first part of the path: the path starts where the box does, as Explorer's does)
+            if i > 0 {
+                row = row.child(chevron(("crumb-chev", i), prev_dir.clone(), p, cx));
+            }
             prev_dir = target.path().map(Path::to_path_buf);
             let last = i + 1 == n;
             row = row.child(

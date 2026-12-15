@@ -2,7 +2,8 @@
 //!
 //! WHAT CAN BE ARRANGED: the buttons of the bar's left group (create, clipboard, item commands, "…", and in the Windows File Explorer
 //! look Sort and View too), and lines ("sep") anywhere among them. The right group (filter, sort and view in the other look, the
-//! preview pane) keeps its place, as Explorer's does. The user's own commands follow the left group.
+//! preview pane) keeps its own order (`right_order`) and stands in the address row, at the address's right; the bar's right side is
+//! what the user moves past the gap. The user's own commands follow the left group.
 //!
 //! HOW IT IS KEPT (`Settings::toolbar_order`, `toolbar_look`): a list of names in order, with "sep" for a line; an empty list is the
 //! default order. A name the list does not have stands in its default place at the end; a name the look does not use is skipped.
