@@ -39,6 +39,20 @@ pub fn is_open(cx: &App) -> bool {
     cx.try_global::<Host>().is_some_and(|h| h.window.is_some())
 }
 
+/// A menu opened from a flyout (the sort row of the panel) takes focus: the flyout must not read that as a click elsewhere and close
+/// under it. Set before the menu opens, for as long as the menu may take to settle: a menu window opening and the flyout losing
+/// activation bounce activation around, and a plain "ignore the next loss" flag was cleared by the bounce and the panel still closed.
+static HOLD_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Keeps the open flyout on screen while a menu opened from it is up (`ms` from now).
+pub fn hold_open(ms: u64) {
+    HOLD_UNTIL.store(now_ms() + ms, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Closes the open flyout, if any.
 pub fn close(cx: &mut App) {
     if let Some(w) = host(cx).window.take() {
@@ -142,6 +156,11 @@ impl FlyoutView {
     ) -> Self {
         let subs = vec![cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if window.is_window_active() {
+                return;
+            }
+            // (a menu opened from the panel takes focus for as long as it is open: the panel stays under it, so the switches stay in
+            // view beside the sort options, as Explorer's View flyout does)
+            if now_ms() < HOLD_UNTIL.load(std::sync::atomic::Ordering::Relaxed) {
                 return;
             }
             let key = this.key;

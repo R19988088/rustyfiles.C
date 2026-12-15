@@ -1,7 +1,7 @@
-//! The "Layout" flyout of the command bar, shaped like Files': six layout tiles and switches for
-//! hidden items, file extensions and adaptive layout (plus our dual pane and shelf). Everything
-//! applies to the current folder (remembered per folder). The size slider lives in the status bar,
-//! as Explorer's does.
+//! The "Layout" flyout of the command bar, shaped like Files': six layout tiles, the sort row (the address row's Sort button went into
+//! this panel, the user, 2026-12-15) and switches for hidden items, file extensions and adaptive layout (plus our dual pane and
+//! shelf). Everything applies to the current folder (remembered per folder). The size slider lives in the status bar, as Explorer's
+//! does.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -79,6 +79,34 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .child(tile("lt-cols", L::Columns3, t!("Sütunlar"), ViewMode::Columns, GridStyle::Tiles))
         .child(tile("lt-photos", L::Images, t!("Fotoğraflar"), ViewMode::Grid, GridStyle::Photos));
 
+    // ---- sort (its own button left the address row: the menu opens from this row, beside the panel, the user, 2026-12-15)
+    let sort_value = crate::ctx_menu::sort_panel_value(v, cx);
+    let w_sort = weak.clone();
+    let sort_row = h_flex()
+        .id("lt-sort")
+        .px_4()
+        .h(px(44.))
+        .gap_2()
+        .items_center()
+        .cursor_pointer()
+        .hover(|s| s.bg(p.hover))
+        .child(div().flex_1().text_sm().child(t!("Sırala ve gruplandır")))
+        .child(div().text_sm().text_color(p.text_secondary).child(sort_value))
+        .child(Icon::new(L::ChevronRight).size(px(14.)).text_color(p.text_tertiary))
+        .on_click(move |_, window, cx| {
+            // (beside the panel and not over it, so the switches stay in view next to the sort options; a menu takes focus, so the
+            // panel has to be told to stay. At the right edge of the display there is no room beside it: then over the panel.)
+            let Some(w) = w_sort.upgrade() else { return };
+            let items = crate::ctx_menu::sort_panel_items(&w, cx);
+            crate::flyout::hold_open(1500);
+            let at = window.mouse_position();
+            let room = window
+                .display(cx)
+                .is_some_and(|d| window.bounds().origin.x + px(WIDTH + 260.) <= d.bounds().origin.x + d.bounds().size.width);
+            let x = if room { px(WIDTH - 8.) } else { px(12.) };
+            crate::fluent_menu::show(crate::fluent_menu::Menu { quick: Vec::new(), items }, point(x, at.y - px(18.)), window, cx);
+        });
+
     // ---- switches
     let row = |label: &str, control: AnyElement| {
         h_flex().px_4().h(px(44.)).items_center().child(div().flex_1().text_sm().child(label.to_string())).child(control)
@@ -99,6 +127,8 @@ fn render(v: &Entity<FolderView>, owner: AnyWindowHandle, dual: Rc<Cell<bool>>, 
         .pb_2()
         .child(section(p, t!("Sayfa düzeni")))
         .child(tiles)
+        .child(divider(p))
+        .child(sort_row)
         .child(divider(p))
         .child(row(
             t!("Gizli öğeler"),

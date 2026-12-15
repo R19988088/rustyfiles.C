@@ -961,6 +961,45 @@ fn sort_items(me: &Me, sort: rf_core::SortSpec, offers: crate::folder_view::sort
     v
 }
 
+/// The Sort menu where the layout flyout now shows it (the address row's Sort button is gone, the user, 2026-12-15): Sort ▸,
+/// Group ▸, the folder/file order, and making this folder's layout the default for every folder. Built from the view as it is now.
+pub(crate) fn sort_panel_items(view: &Entity<FolderView>, cx: &App) -> Vec<Item> {
+    let me = view.downgrade();
+    let r = view.read(cx);
+    let mut v = vec![
+        Item::sub(t!("Sırala"), icon(L::ArrowUpDown), sort_items(&me, r.sort, r.sort_offers(cx), r.property_sort_items(&me, cx))),
+        Item::sub(t!("Gruplandır"), icon(L::ListTree), {
+            // (the chosen property columns follow the fixed keys; none chosen: nothing is added)
+            let mut g = group_items(&me, r.group);
+            g.extend(r.property_group_items(&me, cx));
+            g
+        }),
+        Item::Separator,
+    ];
+    v.extend(order_items(&me, r.sort));
+    if !cx.global::<crate::settings::Settings>().sync_layout && matches!(r.location(), Location::Path(_)) {
+        v.push(Item::Separator);
+        v.push(Item::action(t!("Tüm klasörler için varsayılan yap"), icon(L::CopyCheck), act(&me, |v, _, cx| v.make_layout_default(cx))));
+    }
+    v
+}
+
+/// What the layout flyout's sort row says at its right: the key sorted by and the direction ("Ad · Artan"), read off the Sort menu's
+/// checked rows, so a property column's sort says the column's name too.
+pub(crate) fn sort_panel_value(view: &Entity<FolderView>, cx: &App) -> String {
+    let me = view.downgrade();
+    let r = view.read(cx);
+    let key = sort_items(&me, r.sort, r.sort_offers(cx), r.property_sort_items(&me, cx)).into_iter().find_map(|i| match i {
+        Item::Action { label, checked: true, .. } => Some(label.to_string()),
+        _ => None,
+    });
+    let dir = if r.sort.dir == SortDir::Asc { t!("Artan") } else { t!("Azalan") };
+    match key {
+        Some(k) => format!("{k} · {dir}"),
+        None => dir.to_string(),
+    }
+}
+
 /// Folders first / files first / mixed (Files' three radio items under Sort and Group).
 fn order_items(me: &Me, sort: rf_core::SortSpec) -> Vec<Item> {
     let order = |label: &str, dirs: bool, files: bool| {
